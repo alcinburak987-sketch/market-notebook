@@ -1,3 +1,6 @@
+import * as english from "./data.en.js";
+import { lang } from "./lang.js";
+
 // Money is always a whole number of kuruş (1 lira = 100 kuruş).
 export const START_CASH = 5_000_000;
 export const SALARY = 500_000;
@@ -144,3 +147,10 @@ export const MARKET_NEWS = {
   bad: ["Ekonomide yavaşlama işaretleri var.", "Yabancı yatırımcı borsadan çıkıyor.", "Bölgede gerginlik arttı, borsa tedirgin.",
     "Sanayi üretimi beklenenden zayıf geldi.", "İşsizlik yükseldi."],
 };
+
+if (lang === "en") {
+  const pairs = [[SECTORS, english.SECTORS], [GOLD_NEWS, english.GOLD_NEWS], [MARKET_NEWS, english.MARKET_NEWS]];
+  for (const id in COMPANIES) pairs.push([COMPANIES[id], english.COMPANIES[id]]);
+  for (const id in PRODUCTS) pairs.push([PRODUCTS[id], english.PRODUCTS[id]]);
+  for (const [target, texts] of pairs) Object.assign(target, texts);
+}

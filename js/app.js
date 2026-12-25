@@ -6,6 +6,7 @@ import * as game from "./game.js";
 import { GLOSSARY } from "./glossary.js";
 import { GOALS } from "./goals.js";
 import { bars, dayVolume, splitFactor } from "./history.js";
+import { lang, LANG_KEY, t } from "./lang.js";
 import { describe, ERRORS } from "./messages.js";
 import { createReport } from "./report.js";
 import * as screens from "./screens.js";
@@ -16,6 +17,7 @@ import * as tickets from "./ticket.js";
 const SAVE_KEY = "borsa-defteri-2";
 const BEST_KEY = "borsa-defteri-2-best";
 const THEME_KEY = "borsa-defteri-theme";
+const RESUME_KEY = "borsa-defteri-resume";
 const root = document.querySelector("#app");
 const dialog = document.querySelector("#dialog");
 const $ = (selector) => root.querySelector(selector);
@@ -93,9 +95,10 @@ function skip(days, stop) {
 
 function handle(events, quick = false) {
   const messages = events.map((event) => ({ event, message: describe(event) })).filter(({ message }) => message);
+  // The event itself is saved, not its text, so the list follows a change of language.
   for (const { event, message } of messages) {
     if (event.type === "news") continue;
-    ui.log.unshift({ day: state.day, step: state.step, text: message.text, tone: message.tone });
+    ui.log.unshift({ day: state.day, step: state.step, event, tone: message.tone });
   }
   ui.log.length = Math.min(ui.log.length, 60);
   const shown = messages.filter(({ event }) => concerns(event));
@@ -112,7 +115,7 @@ function checkGoals() {
   for (const goal of GOALS) {
     if (ui.goals.includes(goal.id) || !goal.done(state, ui.seen)) continue;
     ui.goals.push(goal.id);
-    toast({ text: `Adım tamam: ${goal.title}`, tone: "goal" });
+    toast({ text: `${t("Adım tamam", "Step done")}: ${goal.title}`, tone: "goal" });
   }
 }
 
@@ -140,11 +143,11 @@ function drawClock() {
   $("#date").textContent = longDate(state.day);
   $("#clock").textContent = clock(state.step);
   const open = game.isOpen(state);
-  $("#session").textContent = state.finished ? "Yıl bitti" : open ? "Seans açık" : "Seans kapalı";
+  $("#session").textContent = state.finished ? t("Yıl bitti", "Year over") : open ? t("Seans açık", "Session open") : t("Seans kapalı", "Session closed");
   $("#session").className = open ? "open" : "closed";
   $("#year").value = state.day + state.step / 48;
   $("#play").innerHTML = screens.icon(running ? "pause" : "play");
-  $("#play").setAttribute("aria-label", running ? "Durdur" : "Zamanı başlat");
+  $("#play").setAttribute("aria-label", running ? t("Durdur", "Pause") : t("Zamanı başlat", "Start the clock"));
   $("#play").classList.toggle("wanted", !running && !state.finished);
   root.querySelectorAll("[data-speed]").forEach((button) => button.setAttribute("aria-pressed", Number(button.dataset.speed) === ui.speed));
   root.querySelectorAll(".controls button:not([data-do=menu])").forEach((button) => { button.disabled = state.finished; });
@@ -177,11 +180,11 @@ function drawAssetParts() {
   const orders = state.orders.filter((order) => order.id === id);
   const held = state.holdings[id];
   const lines = [
-    ...(held ? [{ price: held.cost / held.shares, label: "Maliyetin", tone: "cost" }] : []),
+    ...(held ? [{ price: held.cost / held.shares, label: t("Maliyetin", "Your cost"), tone: "cost" }] : []),
     ...orders.flatMap((order) => [
-      ...(order.limit && !order.waiting ? [{ price: order.limit, label: `Limit ${order.side === "buy" ? "alış" : "satış"}`, tone: order.side }] : []),
-      ...(order.waiting ? [{ price: order.stop, label: order.side === "sell" ? "Zarar durdur" : "Stop alış", tone: "sell" }] : []),
-      ...(order.waiting && order.take ? [{ price: order.take, label: "Kâr al", tone: "buy" }] : []),
+      ...(order.limit && !order.waiting ? [{ price: order.limit, label: order.side === "buy" ? t("Limit alış", "Limit buy") : t("Limit satış", "Limit sell"), tone: order.side }] : []),
+      ...(order.waiting ? [{ price: order.stop, label: order.side === "sell" ? t("Zarar durdur", "Stop loss") : t("Stop alış", "Stop buy"), tone: "sell" }] : []),
+      ...(order.waiting && order.take ? [{ price: order.take, label: t("Kâr al", "Take profit"), tone: "buy" }] : []),
     ]),
   ];
   drawPrices($("#prices"), {
@@ -190,18 +193,18 @@ function drawAssetParts() {
     base: range === "1G" ? game.previousClose(state, id) : null,
     marks: state.trades.filter((trade) => trade.id === id && trade.day >= list[0].day),
     volumes: traded && !["1G", "1H"].includes(range) ? list.map((bar) => (bar.day < state.day ? dayVolume(state.market, id, bar.day) * splitFactor(state, id, bar.day) : 0)) : null,
-    label: `${ASSETS[id].name} fiyat grafiği`,
+    label: `${ASSETS[id].name}: ${t("fiyat grafiği", "price chart")}`,
   });
   if (traded) {
     $("#book").innerHTML = screens.book(state, id);
-    $("#halt").innerHTML = state.market.path(id, state.day).halted.has(state.step) && game.isOpen(state) ? `<span class="halt">Devre kesici: işlem durdu</span>${screens.term("kesici")}` : "";
+    $("#halt").innerHTML = state.market.path(id, state.day).halted.has(state.step) && game.isOpen(state) ? `<span class="halt">${t("Devre kesici: işlem durdu", "Circuit breaker: trading paused")}</span>${screens.term("kesici")}` : "";
   }
   $("#stats").innerHTML = screens.stats(state, id);
   if ($("#t-summary")) $("#t-summary").innerHTML = tickets.summary(state, ticket);
 }
 
 function drawCharts() {
-  if (ui.page === "home") drawLines($("#history"), { ...screens.historySeries(state), format: money, label: "Paranın gidişi ve enflasyon" });
+  if (ui.page === "home") drawLines($("#history"), { ...screens.historySeries(state), format: money, label: t("Paranın gidişi ve enflasyon", "Your money and inflation over time") });
   if (ui.page === "asset") drawAssetParts();
 }
 
@@ -252,11 +255,11 @@ function drawReportChart() {
   const etf = result.comparison.find((entry) => entry.id === "etf");
   const days = state.history.map((_, i) => Math.max(0, i - 1));
   drawLines($("#report-chart"), {
-    days, format: money, label: "Senin paran, borsa yatırım fonu ve enflasyon",
+    days, format: money, label: t("Senin paran, borsa yatırım fonu ve enflasyon", "Your money, the ETF and inflation"),
     series: [
-      { name: "Gereken", tone: "needed", values: days.map((day) => game.inflatedInvestment(state, day)) },
-      { name: "Fon", tone: "etf", values: etf.history },
-      { name: "Sen", tone: "you", values: state.history },
+      { name: t("Gereken", "Needed"), tone: "needed", values: days.map((day) => game.inflatedInvestment(state, day)) },
+      { name: t("Fon", "ETF"), tone: "etf", values: etf.history },
+      { name: t("Sen", "You"), tone: "you", values: state.history },
     ],
   });
 }
@@ -310,7 +313,7 @@ const ACTIONS = {
     root.innerHTML = "";
     drawPage({ top: true });
     save();
-    showDialog(`<h2>Yeni hesabın açıldı</h2><p>Hesabında 50.000 ₺ var, her ay başında 5.000 ₺ daha gelecek.</p><p>Saat şu an duruyor. Önce <b>Piyasa</b>'ya bak, istersen ilk hisseni al. Hazır olunca üstteki <b>oynat</b> düğmesine bas ya da <b>Sonraki gün</b> ile ilerle.</p><p>Bilmediğin kelimenin yanındaki <span class="term-sample">?</span> işaretine dokun.</p><button class="primary" data-do="closeDialog">Tamam</button>`);
+    showDialog(`<h2>${t("Yeni hesabın açıldı", "Your new account is open")}</h2>${t(`<p>Hesabında 50.000 ₺ var, her ay başında 5.000 ₺ daha gelecek.</p><p>Saat şu an duruyor. Önce <b>Piyasa</b>'ya bak, istersen ilk hisseni al. Hazır olunca üstteki <b>oynat</b> düğmesine bas ya da <b>Sonraki gün</b> ile ilerle.</p><p>Bilmediğin kelimenin yanındaki <span class="term-sample">?</span> işaretine dokun.</p>`, `<p>You have ₺50,000, and another ₺5,000 arrives at the start of every month.</p><p>The clock is stopped. Look at the <b>Market</b> first and buy your first share if you like. When you are ready, press <b>play</b> at the top or go on with <b>Next day</b>.</p><p>Tap the <span class="term-sample">?</span> next to a word you do not know.</p>`)}<button class="primary" data-do="closeDialog">${t("Tamam", "OK")}</button>`);
   },
   continue() {
     const saved = read(SAVE_KEY);
@@ -325,7 +328,7 @@ const ACTIONS = {
     ACTIONS.newGame();
   },
   closeDialog: () => dialog.close(),
-  menu: () => showDialog(`<h2>Menü</h2><div class="menu"><button data-do="theme">Açık / koyu görünüm</button><button data-do="toStart">Başlangıç ekranı</button><button data-do="askNew">Yeni oyun</button><button class="primary" data-do="closeDialog">Oyuna dön</button></div>`),
+  menu: () => showDialog(`<h2>${t("Menü", "Menu")}</h2><div class="menu"><button data-do="theme">${t("Açık / koyu görünüm", "Light / dark mode")}</button><button data-do="language" data-lang="${t("en", "tr")}" lang="${t("en", "tr")}">${t("English", "Türkçe")}</button><button data-do="toStart">${t("Başlangıç ekranı", "Start screen")}</button><button data-do="askNew">${t("Yeni oyun", "New game")}</button><button class="primary" data-do="closeDialog">${t("Oyuna dön", "Back to the game")}</button></div>`),
   askNew: () => askNew(),
   toStart() {
     setRunning(false);
@@ -334,6 +337,14 @@ const ACTIONS = {
     state = null;
     showWelcome();
   },
+  // Every text is chosen while the page loads, so the page loads again and the game goes on.
+  language({ lang: chosen }) {
+    if (chosen === lang) return;
+    if (state) save();
+    localStorage.setItem(LANG_KEY, chosen);
+    if (state) sessionStorage.setItem(RESUME_KEY, "yes");
+    location.reload();
+  },
   theme() {
     const dark = document.documentElement.dataset.theme === "dark";
     document.documentElement.dataset.theme = dark ? "light" : "dark";
@@ -341,7 +352,7 @@ const ACTIONS = {
   },
   term({ key }) {
     const [title, text] = GLOSSARY[key];
-    showDialog(`<h2>${title}</h2><p>${text}</p><button class="primary" data-do="closeDialog">Anladım</button>`);
+    showDialog(`<h2>${title}</h2><p>${text}</p><button class="primary" data-do="closeDialog">${t("Anladım", "Got it")}</button>`);
   },
   play: () => setRunning(!running),
   speed({ speed }) {
@@ -407,13 +418,13 @@ const ACTIONS = {
   deposit() {
     const { error } = game.openDeposit(state, readMoney($("#deposit-amount").value), $("#deposit-renew").checked);
     if (error) return void ($("#deposit-error").textContent = ERRORS[error]);
-    toast({ text: "Mevduatın açıldı", tone: "good" });
+    toast({ text: t("Mevduatın açıldı", "Your deposit is open"), tone: "good" });
     checkGoals();
     finishForm();
   },
   breakDeposit({ number }) {
     const { amount } = state.deposits.find((deposit) => deposit.number === Number(number));
-    showDialog(`<h2>Mevduatı boz</h2><p>${money(amount)} hemen hesabına geçer, ama birikmiş faizi kaybedersin.</p><div class="menu"><button data-do="breakNow" data-number="${number}">Boz</button><button class="primary" data-do="closeDialog">Vazgeç</button></div>`);
+    showDialog(`<h2>${t("Mevduatı boz", "Break the deposit")}</h2><p>${t(`${money(amount)} hemen hesabına geçer, ama birikmiş faizi kaybedersin.`, `${money(amount)} returns to your account right away, but you lose the interest so far.`)}</p><div class="menu"><button data-do="breakNow" data-number="${number}">${t("Boz", "Break")}</button><button class="primary" data-do="closeDialog">${t("Vazgeç", "Keep it")}</button></div>`);
   },
   breakNow({ number }) {
     dialog.close();
@@ -431,7 +442,7 @@ const ACTIONS = {
 
 function askNew() {
   if (dialog.open) dialog.close();
-  showDialog(`<h2>Yeni oyun</h2><p>Şu anki oyunun silinir ve geri gelmez.</p><div class="menu"><button data-do="sure">Yeni oyun aç</button><button class="primary" data-do="closeDialog">Vazgeç</button></div>`);
+  showDialog(`<h2>${t("Yeni oyun", "New game")}</h2><p>${t("Şu anki oyunun silinir ve geri gelmez.", "Your current game will be deleted and cannot be restored.")}</p><div class="menu"><button data-do="sure">${t("Yeni oyun aç", "Start a new game")}</button><button class="primary" data-do="closeDialog">${t("Vazgeç", "Keep it")}</button></div>`);
 }
 
 // The clock stops while a form is being filled in and goes on after it is sent.
@@ -492,5 +503,10 @@ addEventListener("resize", () => {
 });
 
 document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-showWelcome();
+document.documentElement.lang = lang;
+document.title = screens.TITLE;
+if (sessionStorage.getItem(RESUME_KEY)) {
+  sessionStorage.removeItem(RESUME_KEY);
+  ACTIONS.continue();
+} else showWelcome();
 

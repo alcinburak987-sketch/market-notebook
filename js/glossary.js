@@ -1,5 +1,8 @@
+import { GLOSSARY as ENGLISH } from "./glossary.en.js";
+import { lang } from "./lang.js";
+
 // Two-sentence explanations of every term the screens use.
-export const GLOSSARY = {
+const TURKISH = {
   hisse: ["Hisse senedi", "Bir şirketin küçük bir parçasıdır. Alınca o şirkete ortak olursun; şirket değer kazanırsa parçan da kazanır, kaybederse sen de kaybedersin."],
   endeks: ["Endeks (index)", "Bir grup şirketin ortalama gidişini gösteren tek sayıdır. DEFTER 18, bu oyundaki bütün şirketleri eşit ağırlıkla izler. Gerçekte en bilinen endeks BIST 100'dür; onda büyük şirketlerin ağırlığı daha fazladır."],
   piyasa: ["Piyasa emri (market order)", "O anda karşı tarafta bekleyen en iyi fiyattan hemen gerçekleşir. Hızlıdır ama fiyatı sen seçemezsin; büyük emirde birkaç fiyat basamağı birden harcanır."],
@@ -34,3 +37,5 @@ export const GLOSSARY = {
   mum: ["Mum grafik (candlestick)", "Her mum bir zaman dilimidir: gövde açılış ile kapanışı, çizgiler en yüksek ve en düşüğü gösterir. İçi boş mum yükselişi, dolu mum düşüşü anlatır."],
   kaliplar: ["Haber fiyata girdi mi?", "Beklenen haber açıklanmadan önce fiyata yansır. Bu yüzden iyi haberden sonra alan çoğu zaman geç kalır."],
 };
+
+export const GLOSSARY = lang === "en" ? ENGLISH : TURKISH;

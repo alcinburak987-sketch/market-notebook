@@ -1,5 +1,7 @@
 import { DAYS, MONTH_STARTS, STEPS } from "./calendar.js";
 import { COMPANIES, FUND_IDS, GOLD_NEWS, MARKET_NEWS, PRODUCTS, STOCK_IDS } from "./data.js";
+import { count, exact, lira, percent } from "./format.js";
+import { t } from "./lang.js";
 import { createPath, limitsFrom, roundToTick } from "./exchange.js";
 import { createRandom } from "./random.js";
 
@@ -70,11 +72,12 @@ function createEconomy(random, effects, feed, calendar) {
     surprises.set(at(day), surprise);
     effects.jump("market", at(day), 24, -surprise * 1.6);
     effects.jump("usd", at(day), 24, -surprise * 0.4);
-    calendar.push({ day, type: "rate", title: "Merkez bankası faiz kararı", time: "14:00" });
+    calendar.push({ day, type: "rate", title: t("Merkez bankası faiz kararı", "Central bank rate decision"), time: "14:00" });
     feed.push({
       day, step: 24, type: "rate", about: "market", up: surprise < 0,
-      title: change === 0 ? `Merkez bankası faizi değiştirmedi: %${tr(before)}` : `Merkez bankası faizi %${tr(before)} seviyesinden %${tr(before + change)} seviyesine ${change < 0 ? "indirdi" : "yükseltti"}`,
-      detail: `Beklenti %${tr(before + expected)} idi. ${surprise === 0 ? "Karar beklendiği gibi geldi, bu yüzden piyasa pek oynamadı." : surprise < 0 ? "Faiz beklenenden düşük kaldı. Bu, hisse ve tahvil için olumlu, lira için olumsuz sayılır." : "Faiz beklenenden yüksek kaldı. Bu, hisse ve tahvil için olumsuz, lira için olumlu sayılır."}`,
+      title: change === 0 ? t(`Merkez bankası faizi değiştirmedi: ${rateText(before)}`, `The central bank kept its rate at ${rateText(before)}`)
+        : t(`Merkez bankası faizi ${rateText(before)} seviyesinden ${rateText(before + change)} seviyesine ${change < 0 ? "indirdi" : "yükseltti"}`, `The central bank ${change < 0 ? "cut" : "raised"} its rate from ${rateText(before)} to ${rateText(before + change)}`),
+      detail: `${t(`Beklenti ${rateText(before + expected)} idi.`, `The market expected ${rateText(before + expected)}.`)} ${surprise === 0 ? t("Karar beklendiği gibi geldi, bu yüzden piyasa pek oynamadı.", "The decision was as expected, so the market hardly moved.") : surprise < 0 ? t("Faiz beklenenden düşük kaldı. Bu, hisse ve tahvil için olumlu, lira için olumsuz sayılır.", "The rate came out lower than expected. That is seen as good for shares and bonds and bad for the lira.") : t("Faiz beklenenden yüksek kaldı. Bu, hisse ve tahvil için olumsuz, lira için olumlu sayılır.", "The rate came out higher than expected. That is seen as bad for shares and bonds and good for the lira.")}`,
     });
   }
 
@@ -99,18 +102,17 @@ function createEconomy(random, effects, feed, calendar) {
     const expected = roundTo(actual + random.normal(0, 0.0015), 0.0001);
     releases.push({ day, yearly: yearly(11 + month) });
     effects.gap("market", at(day), -(actual - expected) * 3.5);
-    calendar.push({ day, type: "inflation", title: "Enflasyon açıklanıyor", time: "10:00" });
+    calendar.push({ day, type: "inflation", title: t("Enflasyon açıklanıyor", "Inflation is announced"), time: "10:00" });
     feed.push({
       day, step: 0, type: "inflation", about: "market", up: actual < expected,
-      title: `Aylık enflasyon %${tr(actual, 2)}, yıllık %${tr(yearly(11 + month))}`,
-      detail: `Aylık beklenti %${tr(expected, 2)} idi. Enflasyon, paranın alım gücünün ne kadar azaldığını gösterir.`,
+      title: t(`Aylık enflasyon ${rateText(actual, 2)}, yıllık ${rateText(yearly(11 + month))}`, `Inflation was ${rateText(actual, 2)} for the month and ${rateText(yearly(11 + month))} for the year`),
+      detail: t(`Aylık beklenti ${rateText(expected, 2)} idi. Enflasyon, paranın alım gücünün ne kadar azaldığını gösterir.`, `The market expected ${rateText(expected, 2)} for the month. Inflation shows how much buying power your money lost.`),
     });
   });
   return { policy, surprises, priceLevel, releases };
 }
 
-const tr = (rate, digits = 1) =>
-  (rate * 100).toLocaleString("tr-TR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const rateText = (rate, places = 1) => percent(rate, { sign: false, places });
 
 function createNews(random, effects, feed, listedFrom) {
   const schedule = (about, items, first, strength) => {
@@ -328,32 +330,30 @@ export function createMarket(seed) {
     const expected = quarterly * growth;
     const actual = expected * (1 + surprise);
     list.push({ day: day + 1, perShare: list.at(-1).perShare - quarterly + actual });
-    const millions = (perShare) => Math.round((perShare / 100) * COMPANIES[id].shares).toLocaleString("tr-TR");
-    calendar.push({ day, type: "earnings", about: id, title: `${COMPANIES[id].name} bilançosu`, time: "18:40" });
+    const millions = (perShare) => lira(t(`${count(Math.round((perShare / 100) * COMPANIES[id].shares))} milyon`, `${count(Math.round((perShare / 100) * COMPANIES[id].shares))} million`));
+    calendar.push({ day, type: "earnings", about: id, title: t(`${COMPANIES[id].name} bilançosu`, `${COMPANIES[id].name} quarterly results`), time: "18:40" });
     feed.push({
       day: day + 1, step: -1, type: "earnings", about: id, up: surprise > 0, kind,
-      title: `${COMPANIES[id].name} çeyrek kârını ${millions(actual)} milyon ₺ açıkladı`,
-      detail: `Beklenti ${millions(expected)} milyon ₺ idi. Fiyat, kârın büyüklüğüne değil beklentiden ne kadar farklı olduğuna tepki verir.`,
+      title: t(`${COMPANIES[id].name} çeyrek kârını ${millions(actual)} açıkladı`, `${COMPANIES[id].name} reported a quarterly profit of ${millions(actual)}`),
+      detail: t(`Beklenti ${millions(expected)} idi. Fiyat, kârın büyüklüğüne değil beklentiden ne kadar farklı olduğuna tepki verir.`, `The market expected ${millions(expected)}. The price reacts to the difference from what was expected, not to the size of the profit.`),
     });
   }
   for (const { id, day, announced, gross } of dividends) {
-    const lira = (gross / 100).toLocaleString("tr-TR", { minimumFractionDigits: 2 });
-    calendar.push({ day, from: announced, type: "dividend", about: id, title: `${COMPANIES[id].name} temettü günü: hisse başına ${lira} ₺`, time: "10:00" });
-    feed.push({ day: announced, step: -1, type: "dividend", about: id, up: null, title: `${COMPANIES[id].name} hisse başına brüt ${lira} ₺ temettü dağıtacak`,
-      detail: "Temettü gününden önceki akşam hisseye sahip olanlar parayı alır. O sabah fiyat, dağıtılan tutar kadar düşük başlar." });
+    calendar.push({ day, from: announced, type: "dividend", about: id, title: t(`${COMPANIES[id].name} temettü günü: hisse başına ${exact(gross)}`, `${COMPANIES[id].name} dividend day: ${exact(gross)} per share`), time: "10:00" });
+    feed.push({ day: announced, step: -1, type: "dividend", about: id, up: null, title: t(`${COMPANIES[id].name} hisse başına brüt ${exact(gross)} temettü dağıtacak`, `${COMPANIES[id].name} will pay a dividend of ${exact(gross)} per share before tax`),
+      detail: t("Temettü gününden önceki akşam hisseye sahip olanlar parayı alır. O sabah fiyat, dağıtılan tutar kadar düşük başlar.", "Everyone who owns the share on the evening before the dividend day gets the money. That morning the price starts lower by the same amount.") });
   }
   {
     const { id, day, announced } = split;
-    calendar.push({ day, from: announced, type: "split", about: id, title: `${COMPANIES[id].name} bedelsiz: 1 hisse 2 olur`, time: "10:00" });
-    feed.push({ day: announced, step: -1, type: "split", about: id, up: null, title: `${COMPANIES[id].name} %100 bedelsiz sermaye artırımı yapacak`,
-      detail: "Hisse sayın iki katına çıkar, fiyat yarıya iner. Toplam değerin değişmez, yani bu tek başına kazanç değildir." });
+    calendar.push({ day, from: announced, type: "split", about: id, title: t(`${COMPANIES[id].name} bedelsiz: 1 hisse 2 olur`, `${COMPANIES[id].name} stock split: 1 share becomes 2`), time: "10:00" });
+    feed.push({ day: announced, step: -1, type: "split", about: id, up: null, title: t(`${COMPANIES[id].name} %100 bedelsiz sermaye artırımı yapacak`, `${COMPANIES[id].name} will split its shares: every share becomes two`),
+      detail: t("Hisse sayın iki katına çıkar, fiyat yarıya iner. Toplam değerin değişmez, yani bu tek başına kazanç değildir.", "You own twice as many shares at half the price. Their total value does not change, so this alone is not a gain.") });
   }
   for (const { id, day, opens, price } of ipos) {
-    const lira = (price / 100).toLocaleString("tr-TR", { minimumFractionDigits: 2 });
-    calendar.push({ day: opens, from: opens - 6, type: "ipo", about: id, title: `${COMPANIES[id].name} halka arzı başlıyor`, time: "10:00" });
-    calendar.push({ day, from: opens, type: "ipo", about: id, title: `${COMPANIES[id].name} borsada işlem görmeye başlıyor`, time: "10:00" });
-    feed.push({ day: opens - 6, step: -1, type: "ipo", about: id, up: null, title: `${COMPANIES[id].name} halka açılıyor, fiyat ${lira} ₺`,
-      detail: "Üç gün boyunca talep toplanır. Hisseler katılanlara eşit dağıtılır, bu yüzden istediğinden az alabilirsin. Kalan paran geri gelir." });
+    calendar.push({ day: opens, from: opens - 6, type: "ipo", about: id, title: t(`${COMPANIES[id].name} halka arzı başlıyor`, `${COMPANIES[id].name} IPO opens for orders`), time: "10:00" });
+    calendar.push({ day, from: opens, type: "ipo", about: id, title: t(`${COMPANIES[id].name} borsada işlem görmeye başlıyor`, `${COMPANIES[id].name} starts trading on the exchange`), time: "10:00" });
+    feed.push({ day: opens - 6, step: -1, type: "ipo", about: id, up: null, title: t(`${COMPANIES[id].name} halka açılıyor, fiyat ${exact(price)}`, `${COMPANIES[id].name} is going public at ${exact(price)} a share`),
+      detail: t("Üç gün boyunca talep toplanır. Hisseler katılanlara eşit dağıtılır, bu yüzden istediğinden az alabilirsin. Kalan paran geri gelir.", "Requests are collected for three days. The shares are divided equally, so you may get fewer than you asked for. The rest of your money comes back.") });
   }
 
   const byTime = (a, b) => a.day - b.day || (a.step ?? 0) - (b.step ?? 0);

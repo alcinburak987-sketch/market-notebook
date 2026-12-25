@@ -9,7 +9,8 @@ stock exchange. You have 50,000 lira of play money, one trading year and one goa
 
 ![The page of one company: candle chart, price, own purchase and the order form](docs/screenshot.jpg)
 
-The game is in Turkish. An English version is planned.
+The game speaks English and Turkish. It starts in the language of your browser, and you can switch
+at any time without losing your game.
 
 ## What is in it
 
@@ -78,7 +79,7 @@ node tools/balance.js 200
 
 Needs Node.js 24, no packages to install. The tests also check the lessons themselves: they
 fail if a change makes chasing the news better than buying the fund and waiting. They also draw
-every page on many days of a year and look for missing values.
+every page in both languages on many days of a year and look for missing values and untranslated text.
 The second command prints the full table of simulated habits.
 
 ## How it is built
@@ -95,13 +96,16 @@ Plain HTML, CSS and JavaScript, without a framework or a build step.
 | `js/app.js` | clock, clicks and saving |
 | `js/screens.js`, `js/ticket.js`, `js/chart.js` | pages, order form and charts |
 | `js/glossary.js`, `js/goals.js`, `js/messages.js` | explanations, first steps and messages |
+| `js/lang.js`, `js/data.en.js`, `js/glossary.en.js` | choice of language and the longer English texts |
 
-Two decisions worth knowing:
+Three decisions worth knowing:
 
 - **The whole market exists before the first day.** The player cannot move prices, and the
   comparison portfolios live in exactly the same market, so the comparison is fair.
 - **Money is stored in kuruş as whole numbers.** Decimal numbers can lose small amounts
   when they are added many times.
+- **A saved game holds numbers and events, not sentences.** Texts are made when they are shown,
+  so the same game can continue in the other language.
 
 ## Credits
 

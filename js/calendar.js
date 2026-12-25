@@ -1,3 +1,5 @@
+import { t } from "./lang.js";
+
 // The trading days of one game: weekdays without the fixed public holidays.
 export const DAYS = 252;
 
@@ -26,7 +28,7 @@ export const monthOf = (day) => dateOf(day).getUTCMonth();
 export const daysBetween = (from, to) => Math.round((dateOf(to) - dateOf(from)) / DAY_MS);
 
 const format = (options) => {
-  const formatter = new Intl.DateTimeFormat("tr-TR", { timeZone: "UTC", ...options });
+  const formatter = new Intl.DateTimeFormat(t("tr-TR", "en-GB"), { timeZone: "UTC", ...options });
   return (day) => formatter.format(dateOf(day));
 };
 export const longDate = format({ day: "numeric", month: "long", weekday: "long" });

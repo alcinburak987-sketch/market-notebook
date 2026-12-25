@@ -1,6 +1,7 @@
 import { MONTH_STARTS } from "./calendar.js";
 import { typeOf } from "./data.js";
 import * as game from "./game.js";
+import { t } from "./lang.js";
 
 // The end report: how did the player do, and how would simple habits have done in the same market?
 
@@ -12,11 +13,11 @@ const invest = {
 };
 
 export const STRATEGIES = {
-  etf: { name: "Her ay borsa yatırım fonu", act: invest.etf },
-  ppf: { name: "Her ay para piyasası fonu", act: invest.ppf },
-  deposit: { name: "Her ay vadeli mevduat", act: invest.deposit },
-  gold: { name: "Her ay gram altın", act: invest.gold },
-  cash: { name: "Parayı nakit tutmak", act: () => {} },
+  etf: { name: t("Her ay borsa yatırım fonu", "ETF every month"), act: invest.etf },
+  ppf: { name: t("Her ay para piyasası fonu", "Money market fund every month"), act: invest.ppf },
+  deposit: { name: t("Her ay vadeli mevduat", "Time deposit every month"), act: invest.deposit },
+  gold: { name: t("Her ay gram altın", "Gold every month"), act: invest.gold },
+  cash: { name: t("Parayı nakit tutmak", "Keeping cash"), act: () => {} },
 };
 
 const isPayday = (day) => day === 0 || MONTH_STARTS.includes(day);
@@ -61,7 +62,7 @@ export function createReport(state) {
     const other = playStrategy(state.market, act);
     return { id, name, total: game.totalValue(other), history: other.history };
   });
-  comparison.push({ id: "you", name: "Sen", total, history: state.history });
+  comparison.push({ id: "you", name: t("Sen", "You"), total, history: state.history });
   comparison.sort((a, b) => b.total - a.total);
 
   const idle = mean(state.idle);

@@ -1,5 +1,8 @@
 import { clock, shortDate } from "./calendar.js";
 import { percent, price } from "./format.js";
+import { t } from "./lang.js";
+
+const CANDLE_LETTERS = t("AYDK", "OHLC"); // open, high, low, close
 
 // Charts drawn as SVG text. Every chart can be drawn again at any moment with new numbers.
 
@@ -99,7 +102,7 @@ export function drawPrices(element, options) {
   const lastY = y(last.close);
   parts.push(`<g class="last ${up ? "up" : "down"}"><circle class="pulse" cx="${x(bars.length - 1)}" cy="${lastY}" r="3.5"/><rect x="${plot.width + 1}" y="${lastY - 10}" width="${right - 2}" height="20" rx="4"/><text x="${plot.width + 6}" y="${lastY + 4}">${format(last.close)}</text></g>`);
 
-  element.innerHTML = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${options.label ?? "Fiyat grafiği"}">${parts.join("")}<g class="cross" hidden></g></svg><p class="readout" hidden></p>`;
+  element.innerHTML = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${options.label ?? t("Fiyat grafiği", "Price chart")}">${parts.join("")}<g class="cross" hidden></g></svg><p class="readout" hidden></p>`;
   addCrosshair(element, {
     find: (px) => Math.max(0, Math.min(bars.length - 1, Math.floor(px / slot))),
     show: (i) => {
@@ -108,7 +111,7 @@ export function drawPrices(element, options) {
       return {
         x: x(i), dots: [y(bar.close)], top: 8, bottom: height - bottom,
         text: candles
-          ? `${when(bar, intraday)} · A ${format(bar.open)} · Y ${format(bar.high)} · D ${format(bar.low)} · K ${format(bar.close)}`
+          ? `${when(bar, intraday)} · ${[bar.open, bar.high, bar.low, bar.close].map((value, n) => `${CANDLE_LETTERS[n]} ${format(value)}`).join(" · ")}`
           : `${when(bar, intraday)} · <b>${format(bar.close)}</b> · ${percent(change)}`,
       };
     },

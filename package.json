@@ -1,6 +1,6 @@
 {
   "name": "market-notebook",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "A browser game that teaches investing with the rules of a real stock exchange",
   "private": true,
   "type": "module",
