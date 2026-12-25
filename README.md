@@ -1,5 +1,9 @@
 # Market Notebook (Borsa Defteri)
 
+[![Tests](https://github.com/alcinburak987-sketch/market-notebook/actions/workflows/tests.yml/badge.svg)](https://github.com/alcinburak987-sketch/market-notebook/actions/workflows/tests.yml)
+
+**[Play it in your browser](https://alcinburak987-sketch.github.io/market-notebook/)**
+
 A browser game that lets people practice investing without real money.
 You have 24 months, 10,000 lira of play money and one goal: beat inflation.
 
