@@ -4,39 +4,59 @@
 
 **[Play it in your browser](https://alcinburak987-sketch.github.io/market-notebook/)**
 
-A browser game that lets people practice investing without real money.
-You have 24 months, 10,000 lira of play money and one goal: beat inflation.
+A browser game that lets people practice investing without real money, with the rules of a real
+stock exchange. You have 50,000 lira of play money, one trading year and one goal: beat inflation.
 
-![The game in month 13: news, assets with prices, and the portfolio](docs/screenshot.jpg)
+![The page of one company: candle chart, price, own purchase and the order form](docs/screenshot.jpg)
 
 The game is in Turkish. An English version is planned.
 
-## How to play
+## What is in it
 
-- Every month you get 1,000 lira of savings.
-- Put it in five made-up companies, a stock fund, gram gold or a deposit account.
-- Every month brings one news item. Some news moves the price, some is already old.
-- Every trade costs a 0.5% commission.
-- At the end you get a school report. It marks your decisions and shows what you would
-  have had with the fund, gold or a deposit in the same market.
+- **One year, 252 trading days.** The clock runs from 10:00 to 18:00. Pause it, speed it up, or jump
+  to the next day or the next event. The game is saved in the browser.
+- **18 fictional companies**, two of them join during the year with a public offering.
+- **Other investments:** an exchange traded fund, four mutual funds, gold, dollar, euro, a 32-day
+  deposit and a government bond.
+- **Real order types:** market, limit, stop, stop-limit and take profit/stop loss, with an order book.
+- **Things that happen in a real year:** company news, quarterly results, dividends, a share split,
+  inflation numbers and central bank decisions.
+- **Help for beginners:** seven first steps and a short explanation behind every "?".
+- **A school report at the end** that marks the decisions and compares them with simple habits
+  in the same market.
 
-Each game picks one company from each of five sectors, 18 companies in total.
+## Real rules in the game
+
+Researched in December 2026 for Borsa Istanbul. Rules and taxes change.
+
+| Rule | In the game |
+|---|---|
+| Daily price limit | 10% up or down |
+| Trading halt | after a 5% move |
+| Price steps | the official table, from 0.01 to 2.50 lira |
+| Settlement | money of a sale arrives after two trading days |
+| Funds | orders before 13:30 get the price calculated that evening |
+| Tax | 0% on share gains, 15% on dividends, 17.5% on deposits and most funds, 10% on bonds |
+
+Sources and simplifications are in [docs/design.md](docs/design.md).
 
 ## What it teaches
 
 In my first [Market Game](https://github.com/alcinburak987-sketch/market-game) following
 the news was the way to win. Real markets are harder, so this game works differently.
-These are average results after inflation in 3,000 simulated markets:
+These are results after inflation in 1,000 simulated years:
 
-| Habit | Average result | Beats inflation |
-|---|---|---|
-| Buy the fund and wait | +8.6% | 59% |
-| Buy gold and wait | +0.6% | 49% |
-| Deposit account | −0.7% | 47% |
-| Buy after every good news item | −11.8% | 25% |
-| Keep cash | −18.7% | 0% |
+| Habit | Average | Bad year | Good year | Beats inflation |
+|---|---|---|---|---|
+| Exchange traded fund every month | +8.1% | −16.5% | +36.4% | 61% |
+| One company every month | +8.6% | −26.3% | +52.6% | 54% |
+| Money market fund every month | +6.3% | +0.7% | +12.3% | 93% |
+| Deposit every month | +3.1% | −1.7% | +8.0% | 78% |
+| Gold every month | +3.3% | −13.0% | +20.7% | 58% |
+| Buy after every good news item | −14.8% | −40.3% | +15.6% | 21% |
+| Keep cash | −15.9% | −18.7% | −13.1% | 0% |
 
-The fund does not win every game: the deposit account beats it in 39% of the markets.
+A bad year is worse than 90% of the years, a good year better than 90%.
 These numbers describe the game's own rules. They are not a forecast for real markets.
 
 ## Run it
@@ -53,11 +73,12 @@ Then open http://localhost:8600.
 
 ```
 npm test
-node tools/balance.js 3000
+node tools/balance.js 200
 ```
 
 Needs Node.js 24, no packages to install. The tests also check the lessons themselves: they
-fail if a change makes chasing the news better than buying the fund and waiting.
+fail if a change makes chasing the news better than buying the fund and waiting. They also draw
+every page on many days of a year and look for missing values.
 The second command prints the full table of simulated habits.
 
 ## How it is built
@@ -66,15 +87,18 @@ Plain HTML, CSS and JavaScript, without a framework or a build step.
 
 | File | Job |
 |---|---|
-| `js/data.js` | companies, news and starting values |
-| `js/market.js` | creates all prices and news from one seed number |
-| `js/game.js` | the rules: buying, selling, deposit, next month |
+| `js/data.js`, `js/calendar.js` | companies, products, rules and trading days |
+| `js/market.js` | creates all prices, news and events from one seed number |
+| `js/exchange.js` | price steps, limits, halts and the order book |
+| `js/game.js` | the account: orders, settlement, funds, deposits, taxes |
 | `js/report.js` | marks and comparison portfolios |
-| `js/chart.js`, `js/ui.js`, `js/format.js` | charts, screens and Turkish number formats |
+| `js/app.js` | clock, clicks and saving |
+| `js/screens.js`, `js/ticket.js`, `js/chart.js` | pages, order form and charts |
+| `js/glossary.js`, `js/goals.js`, `js/messages.js` | explanations, first steps and messages |
 
 Two decisions worth knowing:
 
-- **The whole market exists before the first turn.** The player cannot move prices, and the
+- **The whole market exists before the first day.** The player cannot move prices, and the
   comparison portfolios live in exactly the same market, so the comparison is fair.
 - **Money is stored in kuruş as whole numbers.** Decimal numbers can lose small amounts
   when they are added many times.

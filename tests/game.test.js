@@ -1,88 +1,256 @@
-import test from "node:test";
 import assert from "node:assert/strict";
-import { createMarket } from "../js/market.js";
+import { test } from "node:test";
+import { DAYS, MONTH_STARTS, STEPS } from "../js/calendar.js";
+import { RULES, SALARY, START_CASH } from "../js/data.js";
+import { orderBook, tickSize } from "../js/exchange.js";
 import * as game from "../js/game.js";
-import { MONTHS, SALARY, START_CASH } from "../js/data.js";
+import { COUPON_DAYS, createMarket } from "../js/market.js";
 
-const newGame = (seed = 1) => game.createGame(createMarket(seed));
+const market = createMarket(7);
+const start = () => game.createGame(7, market);
+const ID = "bolsepet";
 
-test("buying costs the price plus the commission", () => {
-  const state = newGame();
-  const price = game.priceOf(state, "fund");
-  assert.ok(game.buy(state, "fund", 10));
-  assert.equal(state.holdings.fund.shares, 10);
-  assert.equal(state.cash, START_CASH - price * 10 - game.commission(price * 10));
-  assert.equal(state.commissionPaid, game.commission(price * 10));
+function endDay(state) {
+  const events = [];
+  while (game.isOpen(state)) events.push(...game.tick(state));
+  return events;
+}
+function goTo(state, day) {
+  const events = [];
+  while (state.day < day) events.push(...endDay(state), ...game.openDay(state));
+  return events;
+}
+const order = (state, request) => game.placeOrder(state, { id: ID, side: "buy", type: "market", shares: 10, ...request });
+
+test("a market order buys at the best selling prices and pays commission", () => {
+  const state = start();
+  const best = orderBook(market, ID, 0, 0).asks[0].price;
+  const { error, events } = order(state);
+  assert.equal(error, undefined);
+  assert.equal(events[0].type, "orderFilled");
+  assert.equal(state.cash, START_CASH - 10 * best - game.commission(10 * best));
+  assert.equal(game.sharesOf(state, ID), 10);
 });
 
-test("selling pays the price minus the commission", () => {
-  const state = newGame();
-  game.buy(state, "gold", 2);
-  const cash = state.cash;
-  const value = game.priceOf(state, "gold") * 2;
-  assert.ok(game.sell(state, "gold", 2));
-  assert.equal(state.cash, cash + value - game.commission(value));
-  assert.equal(state.holdings.gold.shares, 0);
-  assert.equal(state.holdings.gold.cost, 0);
+test("a large market order eats through several prices", () => {
+  const state = start();
+  state.cash = 100_000_000;
+  const { asks } = orderBook(market, ID, 0, 0);
+  order(state, { shares: asks[0].lots + asks[1].lots });
+  const { price } = state.trades.at(-1);
+  assert.ok(price > asks[0].price && price < asks[1].price);
 });
 
-test("impossible trades are refused and change nothing", () => {
-  const state = newGame();
-  const before = structuredClone(state);
-  const tooMany = game.maxBuy(state, "fund") + 1;
-  for (const amount of [tooMany, 0, -1, 1.5, NaN]) assert.equal(game.buy(state, "fund", amount), false);
-  assert.equal(game.sell(state, "fund", 1), false);
-  assert.equal(game.deposit(state, state.cash + 1), false);
-  assert.equal(game.withdraw(state, 1), false);
-  assert.deepEqual(state, before);
+test("a limit order waits, keeps its money reserved and ends with the day", () => {
+  const state = start();
+  const { floor } = market.limits(ID, 0);
+  order(state, { type: "limit", limit: floor });
+  assert.equal(state.orders.length, 1);
+  assert.equal(game.buyingPower(state), START_CASH - Math.ceil(10 * floor * (1 + RULES.commission)));
+  const events = endDay(state);
+  assert.ok(events.some((event) => event.type === "orderExpired"));
+  assert.equal(game.buyingPower(state), START_CASH);
 });
 
-test("maxBuy is affordable and one more is not", () => {
-  for (let seed = 1; seed <= 30; seed++) {
-    const state = newGame(seed);
-    for (const id of Object.keys(state.holdings)) {
-      const most = game.maxBuy(state, id);
-      assert.ok(game.buyCost(state, id, most) <= state.cash);
-      assert.ok(game.buyCost(state, id, most + 1) > state.cash);
-    }
+test("a limit order is never filled at a worse price", () => {
+  for (let day = 0; day < 40; day++) {
+    const state = start();
+    goTo(state, day);
+    const now = game.priceOf(state, ID);
+    const limit = now - 2 * tickSize(ID, now);
+    order(state, { type: "limit", limit });
+    endDay(state);
+    for (const trade of state.trades) assert.ok(trade.price <= limit);
   }
 });
 
-test("selling a part keeps the average cost of the rest", () => {
-  const state = newGame();
-  game.buy(state, "fund", 10);
-  const cost = state.holdings.fund.cost;
-  game.sell(state, "fund", 4);
-  assert.equal(state.holdings.fund.cost, Math.round(cost * 0.6));
+test("orders outside the limits or between price steps are refused", () => {
+  const state = start();
+  const { floor, ceiling } = market.limits(ID, 0);
+  assert.equal(order(state, { type: "limit", limit: ceiling + tickSize(ID, ceiling) }).error, "limits");
+  assert.equal(order(state, { type: "limit", limit: floor + 1 }).error, "tick");
+  assert.equal(order(state, { shares: 0 }).error, "shares");
+  assert.equal(order(state, { shares: 1_000_000 }).error, "noMoney");
+  assert.equal(order(state, { side: "sell" }).error, "noShares");
+  assert.equal(order(state, { id: market.ipos[0].id }).error, "notListed");
 });
 
-test("a month brings savings and deposit interest", () => {
-  const state = newGame();
-  game.deposit(state, 500_000);
-  const rate = state.market.depositRate[0];
-  game.nextMonth(state);
-  assert.equal(state.month, 1);
-  assert.equal(state.deposit, 500_000 + Math.round(500_000 * rate));
-  assert.equal(state.cash, START_CASH - 500_000 + SALARY);
-  assert.equal(state.invested, START_CASH + SALARY);
+test("a stop order sells after the price has fallen to its level", () => {
+  let sold = 0;
+  for (const id of ["voltapil", "medtech", "norolinka", "pikselvadi"]) {
+    if (!market.isListed(id, 0)) continue;
+    const state = start();
+    order(state, { id });
+    const now = game.priceOf(state, id);
+    const stop = Math.floor((now * 0.95) / 100) * 100;
+    assert.equal(order(state, { id, side: "sell", type: "stop", stop }).error, undefined);
+    goTo(state, 120);
+    const trade = state.trades.find((item) => item.side === "sell");
+    if (!trade) continue;
+    sold++;
+    assert.ok(market.path(id, trade.day).prices[trade.step] <= stop);
+  }
+  assert.ok(sold > 0);
 });
 
-test("the game ends after the last month and then stops", () => {
-  const state = newGame();
-  for (let i = 0; i < MONTHS; i++) game.nextMonth(state);
-  assert.ok(state.finished);
-  assert.equal(state.invested, START_CASH + SALARY * (MONTHS - 1));
-  assert.equal(state.history.length, MONTHS + 1);
-  const total = game.totalValue(state);
-  game.nextMonth(state);
-  assert.equal(state.month, MONTHS);
-  assert.equal(game.totalValue(state), total);
-  assert.equal(game.buy(state, "fund", 1), false);
+test("a stop must be below the price and a bracket needs both sides", () => {
+  const state = start();
+  order(state);
+  const now = game.priceOf(state, ID);
+  const up = Math.ceil((now * 1.05) / 100) * 100;
+  assert.equal(order(state, { side: "sell", type: "stop", stop: up }).error, "stopBelow");
+  assert.equal(order(state, { side: "sell", type: "bracket", stop: 5000, take: 5000 }).error, "takeAbove");
+  assert.equal(order(state, { side: "sell", type: "bracket", stop: 5000, take: up }).error, undefined);
+  assert.equal(game.freeShares(state, ID), 0);
 });
 
-test("money kept as cash loses buying power", () => {
-  const state = newGame();
-  for (let i = 0; i < MONTHS; i++) game.nextMonth(state);
-  assert.equal(game.totalValue(state), state.invested);
-  assert.ok(game.inflatedInvestment(state) > state.invested);
+test("money of a sale arrives after two trading days but can buy shares at once", () => {
+  const state = start();
+  order(state, { shares: 100 });
+  const cash = state.cash;
+  order(state, { side: "sell", shares: 100 });
+  assert.equal(state.cash, cash);
+  assert.ok(game.buyingPower(state) > cash);
+  assert.equal(game.settledCash(state), cash);
+  goTo(state, 1);
+  assert.equal(state.cash, cash);
+  goTo(state, 2);
+  assert.ok(state.cash > cash);
+  assert.equal(state.pending.length, 0);
+});
+
+test("an order given in the evening is filled at the opening price", () => {
+  const state = start();
+  endDay(state);
+  assert.equal(order(state).error, undefined);
+  assert.equal(state.trades.length, 0);
+  game.openDay(state);
+  assert.equal(state.trades[0].price, market.path(ID, 1).prices[0]);
+});
+
+test("a fund order gets the next calculated price", () => {
+  const state = start();
+  game.orderFund(state, "hsf", "buy", 1_000_000);
+  assert.equal(game.sharesOf(state, "hsf"), 0);
+  const known = game.priceOf(state, "hsf");
+  goTo(state, 1);
+  assert.notEqual(state.trades[0].price, known);
+  assert.equal(state.trades[0].price, game.priceOf(state, "hsf"));
+
+  const late = start();
+  for (let i = 0; i < RULES.fundCutoffStep; i++) game.tick(late);
+  game.orderFund(late, "hsf", "buy", 1_000_000);
+  goTo(late, 1);
+  assert.equal(game.sharesOf(late, "hsf"), 0);
+  goTo(late, 2);
+  assert.ok(game.sharesOf(late, "hsf") > 0);
+});
+
+test("the gain of a money market fund is taxed, a stock fund is not", () => {
+  const state = start();
+  for (const id of ["ppf", "hsf"]) game.orderFund(state, id, "buy", 1_000_000);
+  goTo(state, 60);
+  for (const id of ["ppf", "hsf"]) game.orderFund(state, id, "sell", game.sharesOf(state, id));
+  goTo(state, 61);
+  const [ppf, hsf] = ["ppf", "hsf"].map((id) => state.trades.find((trade) => trade.id === id && trade.side === "sell"));
+  assert.equal(ppf.tax, Math.round(ppf.profit * RULES.fundTax));
+  assert.ok(ppf.tax > 0);
+  assert.equal(hsf.tax, 0);
+});
+
+test("a deposit pays after 32 days and nothing when broken early", () => {
+  const state = start();
+  game.openDeposit(state, 1_000_000);
+  const { due, number } = game.openDeposit(state, 1_000_000).deposit;
+  goTo(state, 5);
+  game.breakDeposit(state, number);
+  assert.equal(state.cash, START_CASH - 1_000_000);
+  goTo(state, due);
+  assert.equal(state.deposits.length, 0);
+  assert.ok(state.totals.interest > 20_000 && state.totals.interest < 35_000, String(state.totals.interest));
+});
+
+test("dividends, share splits and coupons reach the owner", () => {
+  const state = start();
+  state.cash = 20_000_000;
+  const { id, day, gross } = market.dividends[0];
+  order(state, { id });
+  if (market.split.id !== id) order(state, { id: market.split.id });
+  game.tradeDirect(state, "bond", "buy", 5);
+  goTo(state, Math.max(day, COUPON_DAYS[0], market.split.day));
+  const shares = market.split.id === id && market.split.day < day ? 20 : 10;
+  assert.equal(state.totals.dividends >= Math.round(shares * gross * 0.85) - 1, true);
+  assert.equal(game.sharesOf(state, market.split.id), 20);
+  assert.ok(state.totals.coupons >= Math.floor(5 * market.bond.coupon * 0.9));
+});
+
+test("a public offering shares the lots equally and returns the rest", () => {
+  const state = start();
+  const ipo = market.ipos[0];
+  goTo(state, ipo.opens);
+  const cash = state.cash;
+  const lots = ipo.lots + 5;
+  assert.equal(game.requestIpo(state, ipo.id, lots).error, undefined);
+  assert.equal(state.cash, cash - lots * ipo.price);
+  const before = state.contributions.length;
+  goTo(state, ipo.allocated);
+  assert.equal(game.sharesOf(state, ipo.id), ipo.lots);
+  assert.equal(state.cash, cash - ipo.lots * ipo.price + (state.contributions.length - before) * SALARY);
+});
+
+test("gold is bought dearer than it is sold", () => {
+  const state = start();
+  assert.equal(game.tradeDirect(state, "gold", "buy", 2.5).error, undefined);
+  assert.equal(game.tradeDirect(state, "gold", "sell", 2.5).error, undefined);
+  assert.ok(state.cash < START_CASH);
+  assert.equal(state.totals.spread, START_CASH - state.cash);
+});
+
+test("no money appears or disappears when nothing is traded", () => {
+  const state = start();
+  goTo(state, DAYS - 1);
+  endDay(state);
+  assert.equal(state.finished, true);
+  assert.equal(game.totalValue(state), START_CASH + MONTH_STARTS.length * SALARY);
+  assert.equal(state.history.length, DAYS + 1);
+  assert.equal(state.step, STEPS);
+  assert.deepEqual(game.openDay(state), []);
+});
+
+test("cash never becomes negative, whatever the player does", () => {
+  const state = start();
+  const ids = Object.keys(market.listedDay);
+  const types = ["market", "limit", "stop", "stoplimit"];
+  let n = 1;
+  const next = (max) => (n = (n * 48271) % 2147483647) % max;
+  while (!state.finished) {
+    if (!game.isOpen(state)) game.openDay(state);
+    for (let i = 0; i < 4; i++) {
+      const id = ids[next(ids.length)];
+      const side = next(2) ? "buy" : "sell";
+      if (!market.isListed(id, game.orderDay(state))) continue;
+      const { floor, ceiling } = game.orderLimits(state, id);
+      const price = [floor, ceiling, game.priceOf(state, id)][next(3)];
+      game.placeOrder(state, { id, side, type: types[next(4)], shares: Math.max(1, next(game.maxShares(state, id, side) + 1)), limit: price, stop: [floor, ceiling][next(2)] });
+      if (next(5) === 0) game.orderFund(state, "ppf", "buy", next(500_000) + 1000);
+      if (next(9) === 0) game.openDeposit(state, 100_000 + next(100_000));
+    }
+    for (let i = 0; i < 12 && game.isOpen(state); i++) {
+      game.tick(state);
+      assert.ok(state.cash >= 0, `day ${state.day} cash ${state.cash}`);
+    }
+  }
+  assert.ok(state.trades.length > 100);
+  for (const { shares, cost } of Object.values(state.holdings)) assert.ok(shares > 0 && cost >= 0);
+});
+
+test("a saved game continues exactly where it stopped", () => {
+  const state = start();
+  order(state);
+  goTo(state, 20);
+  const loaded = game.loadGame(JSON.parse(JSON.stringify(state)));
+  goTo(state, 40);
+  goTo(loaded, 40);
+  assert.deepEqual(JSON.parse(JSON.stringify(loaded)), JSON.parse(JSON.stringify(state)));
+  assert.equal(game.loadGame({ version: 1 }), null);
 });

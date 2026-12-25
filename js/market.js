@@ -1,109 +1,401 @@
-import { ASSETS, COMPANIES, MARKET_NEWS, MONTHS, SECTORS } from "./data.js";
+import { DAYS, MONTH_STARTS, STEPS } from "./calendar.js";
+import { COMPANIES, FUND_IDS, GOLD_NEWS, MARKET_NEWS, PRODUCTS, STOCK_IDS } from "./data.js";
+import { createPath, limitsFrom, roundToTick } from "./exchange.js";
 import { createRandom } from "./random.js";
 
-// Months before the first turn, so the charts have something to show.
-export const HISTORY_MONTHS = 12;
+// The whole year is created from one seed before the game starts. The player cannot move
+// prices, and the comparison portfolios of the report live in exactly the same market.
 
-const CALM_RETURN = 0.013;   // monthly return without any extra risk
-const RISK_REWARD = 0.006;   // extra monthly return for carrying the risk of the market
-const MARKET_RISK = 0.05;
-const FUND_FEE = 0.001;      // monthly management fee of the fund
+export const HISTORY = 252; // trading days before the game, for the charts
+const TOTAL = HISTORY + DAYS;
 
-const NEWS_KINDS = [
-  { kind: "fresh", share: 0.2 },
-  { kind: "priced", share: 0.4 },
-  { kind: "overreaction", share: 0.2 },
-  { kind: "empty", share: 0.2 },
-];
+const CALM_RETURN = 0.24 / 252;  // daily return without the risk of shares
+const RISK_REWARD = 0.08 / 252;  // extra daily return for carrying the risk of the market
+const MARKET_RISK = 0.0125;
+const SECTOR_RISK = 0.005;
+
+const FUND_FEES = { ppf: 0.012 / 252, hsf: 0.022 / 252, alf: 0.012 / 252, brf: 0.012 / 252 };
+const ETF_FEE = 0.003 / 252;
+
+const NEWS_KINDS = [["fresh", 0.2], ["priced", 0.4], ["overreaction", 0.2], ["empty", 0.2]];
+export const REVEAL_DAYS = 8; // after so many days the game tells what a news item really was
+
+const at = (day) => HISTORY + day;
+const roundTo = (value, step) => Math.round(value / step) * step;
 
 function pickKind(random) {
   let left = random.next();
-  for (const { kind, share } of NEWS_KINDS) {
-    left -= share;
-    if (left < 0) return kind;
-  }
-  return NEWS_KINDS.at(-1).kind;
+  return (NEWS_KINDS.find(([, share]) => (left -= share) < 0) ?? NEWS_KINDS.at(-1))[0];
 }
 
-// One company from every sector, so each game feels different.
-const pickCompanies = (random) =>
-  Object.keys(SECTORS).map((sector) =>
-    random.pick(Object.keys(COMPANIES).filter((id) => COMPANIES[id].sector === sector)));
-
-const newsAbout = (about, { good, bad }) => [
-  ...good.map((text) => ({ about, up: true, text })),
-  ...bad.map((text) => ({ about, up: false, text })),
-];
-
-// Creates one news item per month and notes how it moves the prices.
-// The effects are keyed by the step that ends in a given month.
-function createNews(random, stockIds) {
-  const unused = [
-    ...[...stockIds, "gold"].flatMap((id) => newsAbout(id, ASSETS[id])),
-    ...newsAbout("market", MARKET_NEWS),
-  ];
-  const effects = {};
-  const addEffect = (step, about, size) => {
-    effects[step] ??= {};
-    effects[step][about] = (effects[step][about] ?? 0) + size;
-  };
-  const news = [];
-  for (let month = 0; month < MONTHS; month++) {
-    const [item] = unused.splice(Math.floor(random.next() * unused.length), 1);
-    const kind = pickKind(random);
-    const step = HISTORY_MONTHS + month;
-    const strength = random.between(0.03, 0.07) * (item.about === "market" ? 0.7 : 1);
-    const size = item.up ? strength : -strength;
-    if (kind === "fresh") addEffect(step + 1, item.about, size);
-    if (kind === "priced") addEffect(step, item.about, size);
-    if (kind === "overreaction") {
-      addEffect(step, item.about, size * 1.5);
-      addEffect(step + 1, item.about, -size * 0.75);
-    }
-    news.push({ ...item, kind });
+function shuffle(random, list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(random.next() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
   }
-  return { news, effects };
+  return copy;
+}
+
+// Remembers how events move prices. gap: before the opening. jump: at one moment of the day.
+// drift: slowly over the day.
+function createEffects() {
+  const effects = new Map();
+  const cell = (about, time) => {
+    const key = `${about}:${time}`;
+    if (!effects.has(key)) effects.set(key, { gap: 0, drift: 0, jumps: [] });
+    return effects.get(key);
+  };
+  return {
+    gap: (about, time, size) => { cell(about, time).gap += size; },
+    drift: (about, time, size) => { cell(about, time).drift += size; },
+    jump: (about, time, step, size) => { cell(about, time).jumps.push({ step, size }); },
+    of: (about, time) => effects.get(`${about}:${time}`) ?? { gap: 0, drift: 0, jumps: [] },
+  };
+}
+
+// Interest rate, inflation and the wording of their announcements.
+function createEconomy(random, effects, feed, calendar) {
+  const policy = new Array(TOTAL).fill(0.36);
+  for (let time = 0; time < HISTORY; time++) policy[time] = 0.36 + 0.01 * Math.max(0, Math.ceil((HISTORY - 40 - time) / 60));
+  const surprises = new Map();
+  const mood = random.pick(["cut", "cut", "hold", "hike"]);
+  const steps = { cut: [-2.5, -2, -1.5, -1, -1, 0], hold: [-1, -0.5, 0, 0, 0.5, 1], hike: [2.5, 1.5, 1, 0, 0] }[mood];
+  for (let day = 14; day < DAYS - 5; day += 31) {
+    const before = policy[at(day) - 1];
+    const change = random.pick(steps) / 100;
+    const expected = change + random.pick([-1, -0.5, 0, 0, 0, 0, 0.5, 1]) / 100;
+    const surprise = change - expected;
+    for (let time = at(day); time < TOTAL; time++) policy[time] = roundTo(before + change, 0.0001);
+    surprises.set(at(day), surprise);
+    effects.jump("market", at(day), 24, -surprise * 1.6);
+    effects.jump("usd", at(day), 24, -surprise * 0.4);
+    calendar.push({ day, type: "rate", title: "Merkez bankası faiz kararı", time: "14:00" });
+    feed.push({
+      day, step: 24, type: "rate", about: "market", up: surprise < 0,
+      title: change === 0 ? `Merkez bankası faizi değiştirmedi: %${tr(before)}` : `Merkez bankası faizi %${tr(before)} seviyesinden %${tr(before + change)} seviyesine ${change < 0 ? "indirdi" : "yükseltti"}`,
+      detail: `Beklenti %${tr(before + expected)} idi. ${surprise === 0 ? "Karar beklendiği gibi geldi, bu yüzden piyasa pek oynamadı." : surprise < 0 ? "Faiz beklenenden düşük kaldı. Bu, hisse ve tahvil için olumlu, lira için olumsuz sayılır." : "Faiz beklenenden yüksek kaldı. Bu, hisse ve tahvil için olumsuz, lira için olumlu sayılır."}`,
+    });
+  }
+
+  // monthly[0..11]: before the game, monthly[12..23]: the months of the game
+  const monthly = [];
+  let base = random.between(0.02, 0.025);
+  for (let month = 0; month < 24; month++) {
+    if (month >= 12) base = Math.max(0.006, base + random.normal(-0.0004, 0.001));
+    monthly.push(roundTo(Math.max(0.002, base + random.normal(0, 0.003)), 0.0001));
+  }
+  const yearly = (month) => monthly.slice(month - 11, month + 1).reduce((level, rate) => level * (1 + rate), 1) - 1;
+  const starts = [0, ...MONTH_STARTS];
+  const priceLevel = [1];
+  for (let day = 1; day < DAYS; day++) {
+    const month = starts.findLastIndex((start) => start <= day);
+    priceLevel.push(priceLevel[day - 1] * (1 + monthly[12 + month]) ** (1 / 21));
+  }
+  const releases = [];
+  starts.forEach((start, month) => {
+    const day = start + 1;
+    const actual = monthly[11 + month];
+    const expected = roundTo(actual + random.normal(0, 0.0015), 0.0001);
+    releases.push({ day, yearly: yearly(11 + month) });
+    effects.gap("market", at(day), -(actual - expected) * 3.5);
+    calendar.push({ day, type: "inflation", title: "Enflasyon açıklanıyor", time: "10:00" });
+    feed.push({
+      day, step: 0, type: "inflation", about: "market", up: actual < expected,
+      title: `Aylık enflasyon %${tr(actual, 2)}, yıllık %${tr(yearly(11 + month))}`,
+      detail: `Aylık beklenti %${tr(expected, 2)} idi. Enflasyon, paranın alım gücünün ne kadar azaldığını gösterir.`,
+    });
+  });
+  return { policy, surprises, priceLevel, releases };
+}
+
+const tr = (rate, digits = 1) =>
+  (rate * 100).toLocaleString("tr-TR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+function createNews(random, effects, feed, listedFrom) {
+  const schedule = (about, items, first, strength) => {
+    const span = (DAYS - 4 - first) / items.length;
+    shuffle(random, items).forEach((item, i) => {
+      const day = Math.floor(first + (i + random.next()) * span);
+      const early = random.next() < 0.5;
+      const step = early ? -1 : Math.floor(random.between(2, 40));
+      const kind = pickKind(random);
+      const size = random.between(0.5, 1.1) * strength * (item.up ? 1 : -1);
+      const now = (part) => (early ? effects.gap(about, at(day), size * part) : effects.jump(about, at(day), step, size * part));
+      if (kind === "fresh") {
+        now(0.35);
+        effects.drift(about, at(day + 1), size * 0.4);
+        effects.drift(about, at(day + 2), size * 0.25);
+      }
+      if (kind === "priced") for (let i = 1; i <= 6; i++) effects.drift(about, at(day - i), size / 6);
+      if (kind === "overreaction") {
+        now(1.4);
+        for (let i = 1; i <= REVEAL_DAYS; i++) effects.drift(about, at(day + i), (-size * 0.8) / REVEAL_DAYS);
+      }
+      if (kind === "empty") now(0.08);
+      feed.push({ day, step, type: "news", about, up: item.up, title: item.text, kind });
+    });
+  };
+  const asItems = ({ good, bad }) => [...good.map((text) => ({ text, up: true })), ...bad.map((text) => ({ text, up: false }))];
+  for (const [id, first] of listedFrom) schedule(id, asItems(COMPANIES[id]), first === 0 ? 1 : first + 8, 0.03 + COMPANIES[id].risk * 0.6);
+  schedule("market", asItems(MARKET_NEWS), 2, 0.03);
+  schedule("gold", asItems(GOLD_NEWS), 5, 0.035);
+}
+
+// Quarterly results. The price reacts to the surprise, not to the profit itself.
+function planEarnings(random, effects, listedFrom) {
+  const plans = [];
+  for (const [id, listed] of listedFrom) {
+    let quarter = 0;
+    for (const first of [24, 87, 149, 211]) {
+      const day = first + Math.floor(random.next() * 22);
+      const surprise = random.normal(0, 0.12);
+      const growth = (1 + 0.055 * quarter++) * (1 + random.normal(0, 0.05));
+      if (day < listed + 15) continue;
+      const priced = random.next() < 0.4;
+      if (priced) {
+        for (let i = 1; i <= 6; i++) effects.drift(id, at(day - i), (surprise * 0.4) / 6);
+        effects.gap(id, at(day + 1), -surprise * 0.08);
+      } else effects.gap(id, at(day + 1), surprise * 0.4);
+      plans.push({ id, day, surprise, growth, kind: priced ? "priced" : "fresh" });
+    }
+  }
+  return plans;
+}
+
+function createStock({ random, id, first, mood, sectorMood, effects, dividend, split, pop }) {
+  const { start, beta, risk } = COMPANIES[id];
+  const own = risk / Math.sqrt(21);
+  const open = new Array(TOTAL);
+  const close = new Array(TOTAL);
+  const base = new Array(TOTAL);
+  const jumps = new Array(TOTAL);
+  const drift = CALM_RETURN + beta * RISK_REWARD - 0.5 * (beta ** 2 * MARKET_RISK ** 2 + SECTOR_RISK ** 2 + own ** 2);
+  let carry = pop; // what the daily limit did not allow yet moves on to the next day
+  for (let time = first; time < TOTAL; time++) {
+    let reference = time === first ? start : close[time - 1];
+    if (dividend && time === at(dividend.announced)) dividend.gross = Math.max(1, Math.round(reference * COMPANIES[id].yield));
+    if (dividend && time === at(dividend.day)) reference -= dividend.gross;
+    if (split && time === at(split.day)) reference /= 1 + split.ratio;
+    base[time] = roundToTick(id, reference);
+    const { floor, ceiling } = limitsFrom(id, base[time]);
+    const market = effects.of("market", time);
+    const mine = effects.of(id, time);
+    const noise = beta * mood[time] + sectorMood[time] + random.normal(0, own);
+    const overnight = carry + beta * market.gap + mine.gap + 0.3 * noise;
+    jumps[time] = [...market.jumps.map(({ step, size }) => ({ step, size: beta * size })), ...mine.jumps];
+    const day = overnight + 0.7 * noise + drift + beta * market.drift + mine.drift
+      + jumps[time].reduce((sum, jump) => sum + jump.size, 0);
+    const fit = (price) => Math.min(ceiling, Math.max(floor, roundToTick(id, price)));
+    const wanted = reference * Math.exp(day);
+    open[time] = fit(reference * Math.exp(overnight));
+    close[time] = fit(wanted);
+    carry = wanted > ceiling || wanted < floor ? Math.log(wanted / close[time]) : 0;
+  }
+  return { open, close, base, jumps, first, volatility: Math.hypot(own, beta * MARKET_RISK) * 0.75 };
+}
+
+function createSpot({ random, id, mood, effects, follow }) {
+  const open = new Array(TOTAL);
+  const close = new Array(TOTAL);
+  const jumps = new Array(TOTAL);
+  const settings = {
+    usd: { drift: 0.17 / 252, own: 0.0025, market: -0.03 },
+    eur: { drift: 0, own: 0.0035, market: 0 },
+    gold: { drift: 0.09 / 252, own: 0.0095, market: -0.12 },
+  }[id];
+  let price = PRODUCTS[id].start;
+  for (let time = 0; time < TOTAL; time++) {
+    const mine = effects.of(id, time);
+    const followed = follow ? { gap: Math.log(follow.open[time] / (follow.close[time - 1] ?? follow.open[time])), day: Math.log(follow.close[time] / (follow.close[time - 1] ?? follow.open[time])), jumps: follow.jumps[time] } : { gap: 0, day: 0, jumps: [] };
+    const noise = random.normal(0, settings.own) + settings.market * mood[time];
+    const gap = followed.gap + mine.gap + 0.4 * noise;
+    jumps[time] = [...mine.jumps, ...followed.jumps];
+    open[time] = price * Math.exp(gap);
+    close[time] = price * Math.exp(followed.day + mine.gap + mine.drift + noise + settings.drift + mine.jumps.reduce((sum, jump) => sum + jump.size, 0));
+    price = close[time];
+  }
+  return { open, close, jumps, first: 0, volatility: settings.own };
+}
+
+// A bond with two coupons a year. Its price is today's value of everything it still pays.
+export const COUPON_DAYS = [62, 188, 314, 440];
+function createBond(random, economy) {
+  const start = economy.policy[HISTORY] - 0.045;
+  const coupon = Math.round(PRODUCTS.bond.start * ((1 + start) ** 0.5 - 1));
+  const yields = [];
+  const price = [];
+  let rate = economy.policy[0] - 0.045;
+  for (let time = 0; time < TOTAL; time++) {
+    const target = economy.policy[time] - 0.045;
+    rate += 0.03 * (target - rate) + random.normal(0, 0.0022) + 0.5 * (economy.surprises.get(time) ?? 0);
+    yields.push(rate);
+    const value = (days, amount) => amount / (1 + rate) ** (days / 252);
+    // before the game the same bond is shown as if it had always two years left
+    const day = Math.max(0, time - HISTORY);
+    const flows = COUPON_DAYS.filter((payday) => payday > day);
+    price.push(Math.round(flows.reduce((sum, payday) => sum + value(payday - day, coupon), 0) + value(COUPON_DAYS.at(-1) - day, PRODUCTS.bond.start)));
+  }
+  return { yields, price, coupon };
 }
 
 export function createMarket(seed) {
   const random = createRandom(seed);
-  const stockIds = pickCompanies(random);
-  const tradedIds = [...stockIds, "fund", "gold"];
-  const { news, effects } = createNews(random, stockIds);
-  const prices = Object.fromEntries(tradedIds.map((id) => [id, [ASSETS[id].start]]));
-  // Exact values without rounding, so small rounding errors do not add up.
-  const exact = Object.fromEntries(tradedIds.map((id) => [id, ASSETS[id].start]));
+  const effects = createEffects();
+  const feed = [];
+  const calendar = [];
 
-  for (let step = 1; step <= HISTORY_MONTHS + MONTHS; step++) {
-    const effect = effects[step] ?? {};
-    const mood = random.normal(0, MARKET_RISK) + (effect.market ?? 0);
-    const returns = {};
-    for (const id of stockIds) {
-      const { beta, risk } = COMPANIES[id];
-      returns[id] = CALM_RETURN + beta * (RISK_REWARD + mood) + random.normal(0, risk) + (effect[id] ?? 0);
-      returns[id] = Math.max(returns[id], -0.4);
-    }
-    const average = stockIds.reduce((sum, id) => sum + returns[id], 0) / stockIds.length;
-    returns.fund = average - FUND_FEE;
-    returns.gold = CALM_RETURN + 0.001 - 0.2 * mood + random.normal(0, 0.035) + (effect.gold ?? 0);
+  // Two companies are not on the exchange yet.
+  const newcomers = shuffle(random, STOCK_IDS).slice(0, 2);
+  const ipos = newcomers.map((id, i) => {
+    const day = Math.floor(i === 0 ? random.between(45, 80) : random.between(130, 185));
+    const price = roundToTick(id, COMPANIES[id].start);
+    const lots = Math.max(5, Math.round(random.between(150_000, 500_000) / price));
+    return { id, day, price, lots, opens: day - 6, closes: day - 4, allocated: day - 2 };
+  });
+  const listedFrom = STOCK_IDS.map((id) => [id, ipos.find((ipo) => ipo.id === id)?.day ?? 0]);
+  const listedDay = Object.fromEntries(listedFrom);
 
-    for (const id of tradedIds) {
-      exact[id] *= 1 + returns[id];
-      prices[id].push(Math.max(1, Math.round(exact[id])));
+  const economy = createEconomy(random, effects, feed, calendar);
+  createNews(random, effects, feed, listedFrom);
+  const earnings = planEarnings(random, effects, listedFrom);
+
+  const mood = Array.from({ length: TOTAL }, () => random.normal(0, MARKET_RISK) * (random.next() < 0.04 ? 2.2 : 1));
+  const sectorMoods = {};
+  const old = STOCK_IDS.filter((id) => listedDay[id] === 0);
+  const splitId = random.pick(old);
+  const split = { id: splitId, ratio: 1, day: Math.floor(random.between(95, 190)) };
+  split.announced = split.day - 12;
+
+  const series = {};
+  const dividends = [];
+  for (const [id, listed] of listedFrom) {
+    const { sector } = COMPANIES[id];
+    sectorMoods[sector] ??= Array.from({ length: TOTAL }, () => random.normal(0, SECTOR_RISK));
+    let dividend = null;
+    if (COMPANIES[id].yield > 0 && listed === 0) {
+      const day = Math.floor(random.between(50, 120));
+      dividend = { id, day, announced: day - 18 };
+      dividends.push(dividend);
     }
+    series[id] = createStock({
+      random, id, mood, effects, dividend, sectorMood: sectorMoods[sector],
+      first: listed === 0 ? 0 : at(listed),
+      split: id === splitId ? split : null,
+      pop: listed === 0 ? 0 : Math.max(-0.25, Math.min(0.6, random.normal(0.12, 0.22))),
+    });
+  }
+  series.usd = createSpot({ random, id: "usd", mood, effects });
+  series.eur = createSpot({ random, id: "eur", mood, effects, follow: series.usd });
+  series.gold = createSpot({ random, id: "gold", mood, effects, follow: series.usd });
+  const bond = createBond(random, economy);
+
+  // The index and the fund that follows it: every company counts the same.
+  const members = (time) => STOCK_IDS.filter((id) => series[id].first === 0 || time >= series[id].first + 5);
+  const averageMove = (time, priceOf) => {
+    const ids = members(time);
+    return ids.reduce((sum, id) => sum + priceOf(id) / series[id].base[time], 0) / ids.length;
+  };
+  const index = { open: [], close: [] };
+  const etf = { open: [], close: [] };
+  const funds = Object.fromEntries(FUND_IDS.map((id) => [id, [PRODUCTS[id].start]]));
+  for (let time = 0; time < TOTAL; time++) {
+    const opened = averageMove(time, (id) => series[id].open[time]);
+    const closed = averageMove(time, (id) => series[id].close[time]);
+    index.open.push((index.close[time - 1] ?? 10000) * opened);
+    index.close.push((index.close[time - 1] ?? 10000) * closed);
+    etf.open.push((etf.close[time - 1] ?? PRODUCTS.etf.start) * opened);
+    etf.close.push((etf.close[time - 1] ?? PRODUCTS.etf.start) * (closed - ETF_FEE));
+    if (time === 0) continue;
+    const grow = (id, move) => funds[id].push(funds[id][time - 1] * (move - FUND_FEES[id]));
+    grow("ppf", 1 + (economy.policy[time] * 0.94) / 252);
+    grow("hsf", closed + random.normal(0, 0.002));
+    grow("alf", series.gold.close[time] / series.gold.close[time - 1]);
+    const paid = COUPON_DAYS.includes(time - HISTORY) ? bond.coupon : 0;
+    grow("brf", (bond.price[time] + paid) / bond.price[time - 1]);
   }
 
-  // Inflation and the deposit rate drift slowly from month to month.
-  const priceLevel = [1];
-  const depositRate = [];
-  let inflation = random.between(0.01, 0.016);
-  let rate = random.between(0.01, 0.015);
-  for (let month = 0; month < MONTHS; month++) {
-    inflation = Math.min(0.025, Math.max(0.004, inflation + random.normal(0, 0.0015)));
-    rate = Math.min(0.02, Math.max(0.005, rate + random.normal(0, 0.0007)));
-    priceLevel.push(priceLevel[month] * (1 + inflation));
-    depositRate.push(Math.round(rate * 1000) / 1000);
+  // Profit numbers need the finished prices.
+  const profits = Object.fromEntries(listedFrom.map(([id, listed]) => {
+    const { pe } = COMPANIES[id];
+    const yearly = series[id].close[Math.max(series[id].first, HISTORY - 1)] / pe;
+    return [id, [{ day: listed, perShare: yearly }]];
+  }));
+  for (const plan of earnings.sort((a, b) => a.day - b.day)) {
+    const { id, day, surprise, growth, kind } = plan;
+    const list = profits[id];
+    const quarterly = list[0].perShare / 4;
+    const expected = quarterly * growth;
+    const actual = expected * (1 + surprise);
+    list.push({ day: day + 1, perShare: list.at(-1).perShare - quarterly + actual });
+    const millions = (perShare) => Math.round((perShare / 100) * COMPANIES[id].shares).toLocaleString("tr-TR");
+    calendar.push({ day, type: "earnings", about: id, title: `${COMPANIES[id].name} bilançosu`, time: "18:40" });
+    feed.push({
+      day: day + 1, step: -1, type: "earnings", about: id, up: surprise > 0, kind,
+      title: `${COMPANIES[id].name} çeyrek kârını ${millions(actual)} milyon ₺ açıkladı`,
+      detail: `Beklenti ${millions(expected)} milyon ₺ idi. Fiyat, kârın büyüklüğüne değil beklentiden ne kadar farklı olduğuna tepki verir.`,
+    });
+  }
+  for (const { id, day, announced, gross } of dividends) {
+    const lira = (gross / 100).toLocaleString("tr-TR", { minimumFractionDigits: 2 });
+    calendar.push({ day, from: announced, type: "dividend", about: id, title: `${COMPANIES[id].name} temettü günü: hisse başına ${lira} ₺`, time: "10:00" });
+    feed.push({ day: announced, step: -1, type: "dividend", about: id, up: null, title: `${COMPANIES[id].name} hisse başına brüt ${lira} ₺ temettü dağıtacak`,
+      detail: "Temettü gününden önceki akşam hisseye sahip olanlar parayı alır. O sabah fiyat, dağıtılan tutar kadar düşük başlar." });
+  }
+  {
+    const { id, day, announced } = split;
+    calendar.push({ day, from: announced, type: "split", about: id, title: `${COMPANIES[id].name} bedelsiz: 1 hisse 2 olur`, time: "10:00" });
+    feed.push({ day: announced, step: -1, type: "split", about: id, up: null, title: `${COMPANIES[id].name} %100 bedelsiz sermaye artırımı yapacak`,
+      detail: "Hisse sayın iki katına çıkar, fiyat yarıya iner. Toplam değerin değişmez, yani bu tek başına kazanç değildir." });
+  }
+  for (const { id, day, opens, price } of ipos) {
+    const lira = (price / 100).toLocaleString("tr-TR", { minimumFractionDigits: 2 });
+    calendar.push({ day: opens, from: opens - 6, type: "ipo", about: id, title: `${COMPANIES[id].name} halka arzı başlıyor`, time: "10:00" });
+    calendar.push({ day, from: opens, type: "ipo", about: id, title: `${COMPANIES[id].name} borsada işlem görmeye başlıyor`, time: "10:00" });
+    feed.push({ day: opens - 6, step: -1, type: "ipo", about: id, up: null, title: `${COMPANIES[id].name} halka açılıyor, fiyat ${lira} ₺`,
+      detail: "Üç gün boyunca talep toplanır. Hisseler katılanlara eşit dağıtılır, bu yüzden istediğinden az alabilirsin. Kalan paran geri gelir." });
   }
 
-  return { seed, stockIds, tradedIds, prices, news, priceLevel, depositRate };
+  const byTime = (a, b) => a.day - b.day || (a.step ?? 0) - (b.step ?? 0);
+  feed.sort(byTime).forEach((item, i) => { item.id = i; });
+  calendar.sort((a, b) => a.day - b.day);
+  const feedByDay = Map.groupBy(feed, (item) => item.day);
+
+  const paths = new Map();
+  const market = {
+    seed, series, index, etf, funds, bond, feed, calendar, ipos, dividends, split, listedDay, profits, ...economy,
+    newsOf: (day) => feedByDay.get(day) ?? [],
+    isListed: (id, day) => !(listedDay[id] > day),
+    limits: (id, day) => {
+      if (id === "etf") return limitsFrom("etf", etf.close[at(day) - 1]);
+      return limitsFrom(id, series[id].base[at(day)]);
+    },
+    path(id, day) {
+      const key = `${id}:${day}`;
+      if (!paths.has(key)) paths.set(key, buildPath(id, at(day)));
+      return paths.get(key);
+    },
+  };
+
+  function buildPath(id, time) {
+    if (id === "etf" || id === "index") {
+      const ids = members(time);
+      const all = ids.map((member) => market.path(member, time - HISTORY).prices);
+      const source = id === "etf" ? etf : index;
+      const before = source.close[time - 1] ?? source.open[time];
+      const prices = Array.from({ length: STEPS + 1 }, (_, step) => {
+        const move = ids.reduce((sum, member, i) => sum + all[i][step] / series[member].base[time], 0) / ids.length;
+        return id === "etf" ? roundToTick("etf", before * move) : before * move;
+      });
+      return { prices, halted: new Set() };
+    }
+    const { open, close, base, jumps, volatility } = series[id];
+    if (base) return createPath({ id, seed, time, open: open[time], close: close[time], base: base[time], jumps: jumps[time], volatility });
+    const { prices } = createPath({ id, seed, time, open: open[time], close: close[time], base: open[time], jumps: jumps[time], volatility, exact: true });
+    return { prices: prices.map(Math.round), halted: new Set() };
+  }
+  return market;
 }
+
+// Yearly interest of a 32-day deposit.
+export const depositRate = (market, day) => market.policy[at(day)] - 0.005;

@@ -17,3 +17,11 @@ export function createRandom(seed) {
       mean + deviation * Math.sqrt(-2 * Math.log(1 - next())) * Math.cos(2 * Math.PI * next()),
   };
 }
+
+// Its own generator for every combination of keys, so one part of the market
+// can be created later without changing the others.
+export function randomFor(...keys) {
+  let hash = 2166136261;
+  for (const char of keys.join("|")) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return createRandom(hash);
+}

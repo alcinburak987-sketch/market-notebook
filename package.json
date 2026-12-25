@@ -1,7 +1,7 @@
 {
   "name": "market-notebook",
-  "version": "0.1.0",
-  "description": "A browser game that teaches risk, diversification, fees and inflation",
+  "version": "2.0.0",
+  "description": "A browser game that teaches investing with the rules of a real stock exchange",
   "private": true,
   "type": "module",
   "scripts": { "test": "node --test" }
