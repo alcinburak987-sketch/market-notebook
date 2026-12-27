@@ -23,6 +23,7 @@ export function createGame(seed, market = createMarket(seed)) {
     idle: [],          // share of idle cash at every close
     biggest: [],       // share of the biggest single company at every close
     nextId: 1,
+    taken: {},         // lots already taken from the order book in this step: "id:side" -> lots
   };
   Object.defineProperty(state, "market", { value: market, enumerable: false });
   return state;
@@ -30,7 +31,7 @@ export function createGame(seed, market = createMarket(seed)) {
 
 export function loadGame(saved) {
   if (saved?.version !== 2) return null;
-  const state = { ...saved };
+  const state = { taken: {}, ...saved }; // older saves have no `taken`
   Object.defineProperty(state, "market", { value: createMarket(saved.seed), enumerable: false });
   return state;
 }
@@ -146,7 +147,16 @@ export function inflatedInvestment(state, day = state.day) {
   const level = state.market.priceLevel;
   return Math.round(sum(state.contributions.filter((item) => item.day <= day), (item) => item.amount * (level[day] / level[item.day])));
 }
-export const realReturn = (state) => totalValue(state) / inflatedInvestment(state) - 1;
+// The tax on a gain when it is sold. A loss gives no tax back.
+export const saleTax = (id, profit) => Math.max(0, Math.round(profit * (PRODUCTS[id]?.saleTax ?? 0)));
+
+// What selling everything now would cost in tax.
+export const taxDue = (state) => sum(Object.keys(state.holdings), (id) =>
+  saleTax(id, Math.round(sellPrice(state, id) * sharesOf(state, id)) - state.holdings[id].cost));
+export const finalValue = (state) => totalValue(state) - taxDue(state);
+
+// During the year the balance is counted as it stands; the result of the year is counted after tax.
+export const realReturn = (state) => (state.finished ? finalValue(state) : totalValue(state)) / inflatedInvestment(state) - 1;
 
 // ---------- share orders ----------
 
@@ -154,9 +164,20 @@ export const realReturn = (state) => totalValue(state) / inflatedInvestment(stat
 export const orderDay = (state) => (isOpen(state) ? state.day : state.day + 1);
 export const orderLimits = (state, id) => state.market.limits(id, Math.min(orderDay(state), DAYS - 1));
 
+// The waiting orders of others, without the lots the player has already taken in this step.
+export function openBook(state, id) {
+  const book = orderBook(state.market, id, state.day, state.step);
+  const without = (levels, used) => levels.flatMap((level) => {
+    const lots = level.lots - Math.min(used, level.lots);
+    used -= level.lots - lots;
+    return lots ? [{ price: level.price, lots }] : [];
+  });
+  return { bids: without(book.bids, state.taken[`${id}:sell`] ?? 0), asks: without(book.asks, state.taken[`${id}:buy`] ?? 0) };
+}
+
 // Walks through the waiting orders of others, best price first.
 export function walkBook(state, id, side, shares, limit = null) {
-  const book = orderBook(state.market, id, state.day, state.step);
+  const book = openBook(state, id);
   const parts = [];
   let left = shares;
   for (const level of side === "buy" ? book.asks : book.bids) {
@@ -180,6 +201,7 @@ export function maxShares(state, id, side, limit = null) {
       const { value, filled } = walkBook(state, id, "buy", count);
       return filled < count ? Infinity : value + commission(value) + 1;
     };
+    shares = Math.min(shares, walkBook(state, id, "buy", shares).filled); // no more than is offered
     while (shares > 0 && cost(shares) > power) shares -= Math.max(1, Math.floor(shares * 0.005));
     return shares;
   }
@@ -211,7 +233,12 @@ export function checkOrder(state, { id, side, type, shares, limit, stop, take })
     if (take <= now) return "takeAbove";
   }
   if (side === "sell") return shares > freeShares(state, id) ? "noShares" : null;
-  if (type === "market" && isOpen(state)) return shares > maxShares(state, id, "buy") ? "noMoney" : null;
+  if (type === "market" && isOpen(state)) {
+    if (shares <= maxShares(state, id, "buy")) return null;
+    // Enough money for all of them means that the sellers ran out, not the money.
+    const enough = Math.ceil(shares * priceOf(state, id) * (1 + RULES.commission)) <= buyingPower(state);
+    return enough && walkBook(state, id, "buy", shares).filled < shares ? "noDepth" : "noMoney";
+  }
   const price = limit ?? (type === "stop" ? stop : ceiling);
   return Math.ceil(shares * price * (1 + RULES.commission)) > buyingPower(state) ? "noMoney" : null;
 }
@@ -304,7 +331,11 @@ function runOrder(state, order, isNew, events) {
     if (!locked && accepts(price)) fill(state, order, order.left, price, events);
   } else if (isNew || order.limit === null) {
     for (const { price: level, lots } of walkBook(state, order.id, order.side, order.left, order.limit).parts) {
-      if (state.orders.includes(order)) fill(state, order, lots, level, events);
+      if (!state.orders.includes(order)) continue;
+      const left = order.left;
+      fill(state, order, lots, level, events);
+      const key = `${order.id}:${order.side}`;
+      if (order.left < left) state.taken[key] = (state.taken[key] ?? 0) + left - order.left;
     }
   } else if (better) {
     fill(state, order, order.left, order.limit, events);
@@ -348,7 +379,7 @@ export function tradeDirect(state, id, side, shares) {
     addShares(state, id, shares, value);
   } else {
     profit = value - removeShares(state, id, shares);
-    if (typeOf(id) === "bond") tax = Math.max(0, Math.round(profit * RULES.bondTax));
+    tax = saleTax(id, profit);
     state.totals.tax += tax;
     state.cash += value - tax;
   }
@@ -404,7 +435,7 @@ function runFundOrder(state, order, events) {
   } else {
     const value = Math.round(units * price);
     profit = value - removeShares(state, id, units);
-    if (PRODUCTS[id].tax) tax = Math.max(0, Math.round(profit * RULES.fundTax));
+    tax = saleTax(id, profit);
     state.totals.tax += tax;
     if (PRODUCTS[id].instant) state.cash += value - tax;
     else receiveLater(state, value - tax, 1);
@@ -471,6 +502,7 @@ const newsEvents = (state, step) =>
 export function tick(state) {
   if (!isOpen(state)) return [];
   state.step++;
+  state.taken = {}; // a new step brings a new book
   const events = newsEvents(state, state.step);
   runOrders(state, events);
   if (state.step === STEPS) closeDay(state, events);
@@ -499,6 +531,7 @@ export function openDay(state) {
   const events = [];
   state.day++;
   state.step = 0;
+  state.taken = {};
   const { day } = state;
 
   for (const item of state.pending.filter((entry) => entry.day <= day)) {

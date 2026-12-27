@@ -10,6 +10,7 @@ import { lang, LANG_KEY, t } from "./lang.js";
 import { describe, ERRORS } from "./messages.js";
 import { createReport } from "./report.js";
 import * as screens from "./screens.js";
+import { readStored, removeStored, writeStored } from "./storage.js";
 import * as tickets from "./ticket.js";
 
 // Connects the rules with the screen: the clock, the clicks, saving and drawing.
@@ -39,15 +40,13 @@ const newUi = () => ({
 
 function read(key) {
   try {
-    return JSON.parse(localStorage.getItem(key));
+    return JSON.parse(readStored(key));
   } catch {
     return null;
   }
 }
 function save() {
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ state, ui }));
-  } catch { /* A private window may refuse to save; the game still works. */ }
+  writeStored(SAVE_KEY, JSON.stringify({ state, ui }));
 }
 
 // ---------- clock ----------
@@ -268,7 +267,7 @@ function finish() {
   setRunning(false);
   result ??= createReport(state);
   const best = read(BEST_KEY);
-  if (best === null || result.realReturn > best) localStorage.setItem(BEST_KEY, JSON.stringify(result.realReturn));
+  if (best === null || result.realReturn > best) writeStored(BEST_KEY, JSON.stringify(result.realReturn));
   ui.page = "report";
   save();
   drawPage({ top: true });
@@ -341,14 +340,19 @@ const ACTIONS = {
   language({ lang: chosen }) {
     if (chosen === lang) return;
     if (state) save();
-    localStorage.setItem(LANG_KEY, chosen);
-    if (state) sessionStorage.setItem(RESUME_KEY, "yes");
+    // The new language is read after a reload, so without storage the reload would only lose the game.
+    if (!writeStored(LANG_KEY, chosen)) {
+      removeStored(LANG_KEY);
+      if (dialog.open) dialog.close();
+      return showDialog(`<h2>${t("Dil değiştirilemedi", "The language could not be changed")}</h2><p>${t("Tarayıcın kayda izin vermiyor. Oyun bu dilde devam ediyor.", "Your browser does not allow saving. The game goes on in this language.")}</p><button class="primary" data-do="closeDialog">${t("Tamam", "OK")}</button>`);
+    }
+    if (state) writeStored(RESUME_KEY, "yes", "sessionStorage");
     location.reload();
   },
   theme() {
     const dark = document.documentElement.dataset.theme === "dark";
     document.documentElement.dataset.theme = dark ? "light" : "dark";
-    localStorage.setItem(THEME_KEY, dark ? "light" : "dark");
+    writeStored(THEME_KEY, dark ? "light" : "dark");
   },
   term({ key }) {
     const [title, text] = GLOSSARY[key];
@@ -502,11 +506,11 @@ addEventListener("resize", () => {
   resizing = setTimeout(() => state && (ui.page === "report" ? drawReportChart() : drawCharts()), 150);
 });
 
-document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+document.documentElement.dataset.theme = readStored(THEME_KEY) ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 document.documentElement.lang = lang;
 document.title = screens.TITLE;
-if (sessionStorage.getItem(RESUME_KEY)) {
-  sessionStorage.removeItem(RESUME_KEY);
+if (readStored(RESUME_KEY, "sessionStorage")) {
+  removeStored(RESUME_KEY, "sessionStorage");
   ACTIONS.continue();
 } else showWelcome();
 

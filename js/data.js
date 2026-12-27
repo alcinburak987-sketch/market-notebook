@@ -111,17 +111,17 @@ export const COMPANIES = {
     bad: ["BulutHava'nın pilotları greve hazırlanıyor.", "Sis yüzünden BulutHava yüzlerce uçuşu iptal etti."] },
 };
 
-// Everything that is not a company.
+// Everything that is not a company. saleTax: the share of a gain taken when it is sold.
 export const PRODUCTS = {
   etf: { name: "Defter 18 Borsa Yatırım Fonu", code: "DFT18", type: "etf", start: 4000, color: "#2449c8",
     about: "Tek pay alırsın, bu borsadaki bütün şirketlere birden ortak olursun. Hisse gibi seans içinde alınıp satılır." },
-  ppf: { name: "Para Piyasası Fonu", code: "PPF", type: "fund", start: 250, color: "#0c8599", tax: true, risk: 1, instant: true,
+  ppf: { name: "Para Piyasası Fonu", code: "PPF", type: "fund", start: 250, color: "#0c8599", saleTax: RULES.fundTax, risk: 1, instant: true,
     about: "Paranı kısa vadeli, düşük riskli işlemlerde değerlendirir. Boşta bekleyen para için kullanılır. Aynı gün alınıp satılır." },
-  hsf: { name: "Hisse Senedi Fonu", code: "HSF", type: "fund", start: 1200, color: "#d9480f", tax: false, risk: 6,
+  hsf: { name: "Hisse Senedi Fonu", code: "HSF", type: "fund", start: 1200, color: "#d9480f", risk: 6,
     about: "Paranı bir yönetici senin yerine hisselere dağıtır. Karşılığında yıllık yönetim ücreti alır. Kazancından vergi kesilmez." },
-  alf: { name: "Altın Fonu", code: "ALF", type: "fund", start: 800, color: "#b7791f", tax: true, risk: 5,
+  alf: { name: "Altın Fonu", code: "ALF", type: "fund", start: 800, color: "#b7791f", saleTax: RULES.fundTax, risk: 5,
     about: "Altının fiyatını izler. Altını saklama derdi yoktur, ama yönetim ücreti vardır." },
-  brf: { name: "Borçlanma Araçları Fonu", code: "BRF", type: "fund", start: 500, color: "#5f3dc4", tax: true, risk: 3,
+  brf: { name: "Borçlanma Araçları Fonu", code: "BRF", type: "fund", start: 500, color: "#5f3dc4", saleTax: RULES.fundTax, risk: 3,
     about: "Devlet ve şirket tahvillerine yatırım yapar. Faizler düşerse değeri artar, yükselirse azalır." },
   gold: { name: "Gram Altın", code: "ALTIN", type: "spot", start: 480000, spread: 0.002, color: "#e0a100",
     about: "Şirket değildir, kâr üretmez. Fiyatı hem dünyadaki altın fiyatına hem dolar kuruna bağlıdır." },
@@ -129,7 +129,7 @@ export const PRODUCTS = {
     about: "Dolar kuru yükselirse lira karşılığı artar. Alış ve satış fiyatı arasındaki fark senin maliyetindir." },
   eur: { name: "Euro", code: "EUR", type: "spot", start: 4500, spread: 0.0015, color: "#364fc7",
     about: "Euro da dolar gibi alınıp satılır. İkisi çoğu zaman benzer yönde hareket eder." },
-  bond: { name: "2 Yıllık Devlet Tahvili", code: "TAHVİL", type: "bond", start: 10000, spread: 0.001, color: "#c92a2a",
+  bond: { name: "2 Yıllık Devlet Tahvili", code: "TAHVİL", type: "bond", start: 10000, spread: 0.001, color: "#c92a2a", saleTax: RULES.bondTax,
     about: "Devlete borç verirsin, yılda iki kez kupon (faiz) alırsın. Vadeden önce satarsan fiyatı faizlere göre değişir." },
 };
 export const ASSETS = { ...COMPANIES, ...PRODUCTS };

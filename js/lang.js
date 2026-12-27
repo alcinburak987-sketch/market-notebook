@@ -1,12 +1,12 @@
+import { readStored } from "./storage.js";
+
 // The language of the game. It is chosen once while the page loads; a change reloads the page.
 export const LANG_KEY = "borsa-defteri-lang";
 
 function choose() {
   if (typeof document === "undefined") return process.env.GAME_LANG; // the tests run without a browser
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    if (saved) return saved;
-  } catch { /* A private window may refuse storage. */ }
+  const saved = readStored(LANG_KEY);
+  if (saved) return saved;
   return navigator.language.startsWith("tr") ? "tr" : "en";
 }
 

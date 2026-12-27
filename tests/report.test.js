@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as game from "../js/game.js";
 import { createMarket } from "../js/market.js";
 import { createReport, playStrategy, STRATEGIES } from "../js/report.js";
 import { HABITS, measure } from "../tools/balance.js";
@@ -44,4 +45,13 @@ test("the market teaches the right lessons on average", () => {
   assert.ok(of("chase every good news").average < of("etf").average - 0.1, "chasing news costs money");
   assert.ok(of("cash").beatsInflation === 0, "cash loses to inflation");
   assert.ok(of("one company").bad < of("ten companies").bad, "one company is riskier than ten");
+});
+
+test("the report compares every habit after the tax still due", () => {
+  const report = reportOf(STRATEGIES.ppf.act);
+  const state = playStrategy(market, STRATEGIES.ppf.act);
+  assert.ok(report.taxDue > 0);
+  assert.equal(report.total, game.totalValue(state) - report.taxDue);
+  assert.equal(report.comparison.find((entry) => entry.id === "ppf").total, report.total);
+  assert.equal(report.realReturn, report.total / report.needed - 1);
 });

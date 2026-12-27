@@ -55,12 +55,12 @@ const markBelow = (value, limits) => {
 };
 
 export function createReport(state) {
-  const total = game.totalValue(state);
+  const total = game.finalValue(state);
   const needed = game.inflatedInvestment(state);
   const realReturn = total / needed - 1;
   const comparison = Object.entries(STRATEGIES).map(([id, { name, act }]) => {
     const other = playStrategy(state.market, act);
-    return { id, name, total: game.totalValue(other), history: other.history };
+    return { id, name, total: game.finalValue(other), history: other.history };
   });
   comparison.push({ id: "you", name: t("Sen", "You"), total, history: state.history });
   comparison.sort((a, b) => b.total - a.total);
@@ -88,6 +88,7 @@ export function createReport(state) {
   const closed = state.trades.filter((trade) => trade.side === "sell" && trade.profit !== null).sort((a, b) => b.profit - a.profit);
   return {
     total, needed, realReturn, comparison, marks, advice, chased, late,
+    taxDue: game.taxDue(state),
     paid: game.invested(state),
     inflation: state.market.priceLevel.at(-1) - 1,
     rank: comparison.findIndex((entry) => entry.id === "you") + 1,

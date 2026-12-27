@@ -17,6 +17,7 @@ export const ERRORS = {
   bracketSell: t("Kâr al / zarar durdur, elindeki hisseyi satmak içindir.", "Take profit / stop loss is for selling shares you own."),
   takeAbove: t("Kâr al seviyesi şu anki fiyatın üstünde olmalı.", "The take profit level must be above the current price."),
   noShares: t("Satılabilir adedin yetmiyor. Bekleyen satış emirlerin de adet tutar.", "You do not have enough to sell. Your open sell orders hold some too."),
+  noDepth: t("Şu an bu kadar satıcı yok. Daha az adet yaz ya da on dakika bekle.", "There are not that many sellers right now. Enter fewer shares or wait ten minutes."),
   noMoney: t("Kullanılabilir paran yetmiyor.", "You do not have enough available money."),
   small: t("Tutar en az bir payın fiyatı kadar olmalı.", "The amount must be at least the price of one unit."),
   depositSmall: t("Mevduat en az 1.000 ₺ ile açılır.", "A deposit needs at least ₺1,000."),

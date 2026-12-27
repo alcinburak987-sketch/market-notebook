@@ -1,6 +1,5 @@
 import { clock, DAYS, longDate, shortDate } from "./calendar.js";
 import { ASSETS, COMPANIES, FUND_IDS, PRODUCTS, SECTORS, STOCK_IDS, typeOf } from "./data.js";
-import { orderBook } from "./exchange.js";
 import { big, count, direction, escape, exact, lira, money, percent, price, signed } from "./format.js";
 import * as game from "./game.js";
 import { GLOSSARY } from "./glossary.js";
@@ -69,6 +68,9 @@ export function liveValue(state, key, id) {
 
 const indexChange = (state) => state.market.path("index", state.day).prices[state.step] / state.market.index.close[HISTORY + state.day - 1] - 1;
 
+// The balance and the charts stand before tax, the result of the year after it.
+const taxNote = (tax) => t(`Yıl sonu sonucunda, satmadığın fon ve tahvil kazancının vergisi düşülür (seninki ${exact(tax)}); toplam para ve grafik vergiden öncesini gösterir.`, `The year-end result takes off the tax on unsold fund and bond gains (yours: ${exact(tax)}); your balance and the chart show the money before that tax.`);
+
 // ---------- shell ----------
 
 const PAGES = [["home", t("Portföy", "Portfolio")], ["market", t("Piyasa", "Market")], ["orders", t("Emirler", "Orders")], ["news", t("Haberler", "News")], ["learn", t("Öğren", "Learn")]];
@@ -134,6 +136,7 @@ export function home(state, ui) {
       <p class="total">${live("total", "all")}</p>
       <p>${live("today", "all", "", "change")}</p>
       <p class="real">${t("Enflasyondan sonra", "After inflation")}: ${live("real", "all", "", "change")} ${term("reel")}</p>
+      ${state.finished ? `<p class="note">${taxNote(game.taxDue(state))}</p>` : ""}
       <div class="chart small-chart" id="history" ></div>
       <p class="legend"><span class="you">${t("Paran", "Your money")}</span><span class="needed">${t("Aynı alım gücü için gereken", "Needed for the same buying power")}</span></p>
     </section>
@@ -245,7 +248,7 @@ function funds(state) {
     <p class="note">${t("Fonun günde bir fiyatı olur. 13:30'dan önce verdiğin emir bu akşam hesaplanan fiyattan gerçekleşir.", "A fund has one price a day. An order before 13:30 is filled at the price calculated this evening.")}</p>
     <div class="table-wrap"><table><thead><tr><th>${t("Fon", "Fund")}</th><th>${t("Risk", "Risk")} ${term("risk")}</th><th>${t("Stopaj", "Tax")}</th><th>${t("1 ay", "1 month")}</th><th>${t("1 yıl", "1 year")}</th></tr></thead><tbody>
     ${FUND_IDS.map((id) => `<tr><td><button class="link" data-do="open" data-id="${id}">${logo(id, 32)}<span><b>${ASSETS[id].name}</b><small>${ASSETS[id].code} · ${exact(game.priceOf(state, id))}</small></span></button></td>
-      <td>${PRODUCTS[id].risk}/7</td><td>${PRODUCTS[id].tax ? t("%17,5", "17.5%") : t("%0", "0%")}</td><td>${change(returnOver(state, id, 21))}</td><td>${change(returnOver(state, id, 252))}</td></tr>`).join("")}
+      <td>${PRODUCTS[id].risk}/7</td><td>${PRODUCTS[id].saleTax ? t("%17,5", "17.5%") : t("%0", "0%")}</td><td>${change(returnOver(state, id, 21))}</td><td>${change(returnOver(state, id, 252))}</td></tr>`).join("")}
     </tbody></table></div>
     <h2>${t("Borsa yatırım fonu", "ETF")} ${term("byf")}</h2><ul class="list">${assetRow(state, "etf")}</ul></section>`;
 }
@@ -335,8 +338,8 @@ export function stats(state, id) {
   }
   if (type === "spot") list.push([t("Bankanın alış fiyatı", "Bank buys at"), price(game.sellPrice(state, id))], [t("Bankanın satış fiyatı", "Bank sells at"), price(game.buyPrice(state, id))]);
   if (type === "fund") {
-    const { risk, tax, instant } = PRODUCTS[id];
-    list.push([`${t("Risk değeri", "Risk value")} ${term("risk")}`, `${risk}/7`], [`${t("Stopaj", "Withholding tax")} ${term("stopaj")}`, tax ? t("%17,5", "17.5%") : t("%0", "0%")], [t("Alış", "Purchase"), instant ? t("Aynı gün", "Same day") : t("1 iş günü sonra (T+1)", "1 business day later (T+1)")], [t("Satış parası", "Money from a sale"), instant ? t("Aynı gün", "Same day") : t("2 iş günü sonra (T+2)", "2 business days later (T+2)")], [t("Son 1 ay", "Last month"), percent(returnOver(state, id, 21))], [t("Son 1 yıl", "Last year"), percent(returnOver(state, id, 252))]);
+    const { risk, saleTax, instant } = PRODUCTS[id];
+    list.push([`${t("Risk değeri", "Risk value")} ${term("risk")}`, `${risk}/7`], [`${t("Stopaj", "Withholding tax")} ${term("stopaj")}`, saleTax ? t("%17,5", "17.5%") : t("%0", "0%")], [t("Alış", "Purchase"), instant ? t("Aynı gün", "Same day") : t("1 iş günü sonra (T+1)", "1 business day later (T+1)")], [t("Satış parası", "Money from a sale"), instant ? t("Aynı gün", "Same day") : t("2 iş günü sonra (T+2)", "2 business days later (T+2)")], [t("Son 1 ay", "Last month"), percent(returnOver(state, id, 21))], [t("Son 1 yıl", "Last year"), percent(returnOver(state, id, 252))]);
   }
   if (type === "bond") list.push([t("Yıllık bileşik getiri", "Yearly yield"), percent(m.bond.yields[HISTORY + day - (step >= 24 ? 0 : 1)], { sign: false })], [t("Yarım yıllık kupon", "Half-year coupon"), `${exact(m.bond.coupon)}`], [t("Vade sonunda ödenen", "Paid at the end"), exact(10000)], [`${t("Stopaj", "Withholding tax")} ${term("stopaj")}`, t("%10", "10%")]);
   list.push([t("1 yılın en yükseği", "1-year high"), price(high)], [t("1 yılın en düşüğü", "1-year low"), price(low)]);
@@ -359,11 +362,13 @@ function profits(state, id) {
 }
 
 export function book(state, id) {
-  const { bids, asks } = orderBook(state.market, id, state.day, state.step);
-  const most = Math.max(...[...bids, ...asks].map((level) => level.lots));
+  const { bids, asks } = game.openBook(state, id);
+  const most = Math.max(1, ...[...bids, ...asks].map((level) => level.lots));
   const cell = (level, side) => (level ? `<div class="${side}"><i style="width:${(level.lots / most) * 100}%"></i><span>${count(level.lots)}</span><b>${price(level.price)}</b></div>` : "<div></div>");
   const rows = Array.from({ length: 6 }, (_, i) => cell(bids[i], "bid") + cell(asks[i], "ask")).join("");
-  const note = !asks.length ? t("Tavanda: satıcı yok.", "At the upper limit: no sellers.") : !bids.length ? t("Tabanda: alıcı yok.", "At the lower limit: no buyers.") : `${t("Alış satış farkı", "Spread")}: ${exact(asks[0].price - bids[0].price)}`;
+  const used = (side) => state.taken[`${id}:${side}`];
+  const usedUp = t("Bu fiyatlardaki emirleri tükettin. Yenileri on dakika sonra gelir.", "You have used up the waiting orders. New ones arrive in ten minutes.");
+  const note = !asks.length ? (used("buy") ? usedUp : t("Tavanda: satıcı yok.", "At the upper limit: no sellers.")) : !bids.length ? (used("sell") ? usedUp : t("Tabanda: alıcı yok.", "At the lower limit: no buyers.")) : `${t("Alış satış farkı", "Spread")}: ${exact(asks[0].price - bids[0].price)}`;
   return `<div class="book-head"><span>${t("Alıcılar", "Buyers")}</span><span>${t("Satıcılar", "Sellers")}</span></div><div class="book">${rows}</div><p class="note">${note}</p>`;
 }
 
@@ -481,7 +486,8 @@ export function report(state, result) {
       <p class="total">${money(result.total)}</p>
       <p>${t(`Cebinden ${money(result.paid)} koydun. Aynı alım gücü için ${money(result.needed)} gerekiyordu.`, `You put in ${money(result.paid)}. To keep the same buying power you needed ${money(result.needed)}.`)}</p>
       <p class="verdict ${direction(result.realReturn)}">${result.realReturn >= 0 ? t("Enflasyonu geçtin", "You beat inflation") : t("Enflasyon seni geçti", "Inflation beat you")}: ${percent(result.realReturn, { places: 1 })}</p>
-      <div class="chart small-chart" id="report-chart"></div><p class="legend"><span class="you">${t("Sen", "You")}</span><span class="etf">${t("Borsa yatırım fonu", "ETF")}</span><span class="needed">${t("Gereken", "Needed")}</span></p></section>
+      <div class="chart small-chart" id="report-chart"></div><p class="legend"><span class="you">${t("Sen", "You")}</span><span class="etf">${t("Borsa yatırım fonu", "ETF")}</span><span class="needed">${t("Gereken", "Needed")}</span></p>
+      <p class="note">${taxNote(result.taxDue)}</p></section>
     <section class="card"><h2>${t("Karne", "Report card")}</h2><ul class="marks">${result.marks.map((mark) => `<li><b class="mark-number m${mark.mark ?? 0}">${mark.mark ?? "–"}</b><span><b>${MARKS[mark.id][0]}</b><small>${MARKS[mark.id][1](mark)}</small></span></li>`).join("")}</ul>
       <p class="advice">${ADVICE[result.advice]}</p></section>
     <section class="card"><h2>${t("Aynı para, başka alışkanlıklar", "Same money, other habits")}</h2><ol class="ranking">${result.comparison.map((entry) => `<li class="${entry.id}"><span>${entry.name}</span><b>${money(entry.total)}</b><i style="width:${(entry.total / most) * 100}%"></i></li>`).join("")}</ol>

@@ -45,16 +45,16 @@ Sources and simplifications are in [docs/design.md](docs/design.md).
 
 In my first [Market Game](https://github.com/alcinburak987-sketch/market-game) following
 the news was the way to win. Real markets are harder, so this game works differently.
-These are results after inflation in 1,000 simulated years:
+These are results after inflation, and after the tax on gains, in 1,000 simulated years:
 
 | Habit | Average | Bad year | Good year | Beats inflation |
 |---|---|---|---|---|
-| Exchange traded fund every month | +8.1% | −16.5% | +36.4% | 61% |
-| One company every month | +8.6% | −26.3% | +52.6% | 54% |
-| Money market fund every month | +6.3% | +0.7% | +12.3% | 93% |
-| Deposit every month | +3.1% | −1.7% | +8.0% | 78% |
+| Exchange traded fund every month | +8.1% | −16.7% | +35.8% | 61% |
+| One company every month | +8.6% | −26.5% | +52.5% | 54% |
+| Money market fund every month | +2.4% | −2.5% | +7.6% | 70% |
+| Deposit every month | +3.1% | −1.6% | +8.0% | 78% |
 | Gold every month | +3.3% | −13.0% | +20.7% | 58% |
-| Buy after every good news item | −14.8% | −40.3% | +15.6% | 21% |
+| Buy after every good news item | −14.8% | −40.5% | +15.2% | 21% |
 | Keep cash | −15.9% | −18.7% | −13.1% | 0% |
 
 A bad year is worse than 90% of the years, a good year better than 90%.
@@ -92,6 +92,7 @@ Plain HTML, CSS and JavaScript, without a framework or a build step.
 | `js/market.js` | creates all prices, news and events from one seed number |
 | `js/exchange.js` | price steps, limits, halts and the order book |
 | `js/game.js` | the account: orders, settlement, funds, deposits, taxes |
+| `js/storage.js` | browser storage that keeps working when the browser blocks it |
 | `js/report.js` | marks and comparison portfolios |
 | `js/app.js` | clock, clicks and saving |
 | `js/screens.js`, `js/ticket.js`, `js/chart.js` | pages, order form and charts |

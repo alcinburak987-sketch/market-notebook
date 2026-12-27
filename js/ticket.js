@@ -74,12 +74,12 @@ export function summary(state, ticket) {
   const shares = readNumber(ticket.shares) || 0;
   if (isFund(id)) {
     const day = game.fundPriceDay(state);
-    const { instant, tax } = PRODUCTS[id];
+    const { instant, saleTax } = PRODUCTS[id];
     return [
       buying ? row(t("Çekilebilir nakit", "Withdrawable cash"), exact(game.settledCash(state))) : row(t("Satılabilir pay", "Units you can sell"), count(game.freeShares(state, id))),
       row(t("Son açıklanan fiyat", "Last published price"), `${exact(game.priceOf(state, id))}`),
       row(t("Emrin fiyatı", "Price of the order"), instant ? (day === state.day ? t("Bugünkü fiyat", "Today's price") : t("Yarınki fiyat", "Tomorrow's price")) : t(`${shortDate(Math.min(day, 251))} akşamı hesaplanır`, `Set on the evening of ${shortDate(Math.min(day, 251))}`)),
-      buying ? "" : row(`${t("Kazançtan vergi", "Tax on the gain")} ${term("stopaj")}`, tax ? t("%17,5", "17.5%") : t("%0", "0%")),
+      buying ? "" : row(`${t("Kazançtan vergi", "Tax on the gain")} ${term("stopaj")}`, saleTax ? t("%17,5", "17.5%") : t("%0", "0%")),
     ].join("");
   }
   if (isDirect(id)) {

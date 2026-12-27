@@ -254,3 +254,99 @@ test("a saved game continues exactly where it stopped", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(loaded)), JSON.parse(JSON.stringify(state)));
   assert.equal(game.loadGame({ version: 1 }), null);
 });
+
+test("the tax still due at the end is the tax a sale would charge", () => {
+  const state = start();
+  for (const id of ["ppf", "brf"]) game.orderFund(state, id, "buy", 1_000_000);
+  game.tradeDirect(state, "bond", "buy", 50);
+  goTo(state, 100);
+  const due = game.taxDue(state);
+  assert.ok(due > 0);
+  assert.equal(game.finalValue(state), game.totalValue(state) - due);
+  for (const id of ["ppf", "brf"]) game.orderFund(state, id, "sell", game.sharesOf(state, id));
+  goTo(state, 102);
+  game.tradeDirect(state, "bond", "sell", game.sharesOf(state, "bond"));
+  assert.ok(state.trades.some((trade) => trade.side === "sell" && trade.tax > 0));
+
+  const same = start();
+  for (const id of ["ppf", "bond"]) {
+    if (id === "ppf") game.orderFund(same, id, "buy", 1_000_000);
+    else game.tradeDirect(same, id, "buy", 50);
+  }
+  goTo(same, 100);
+  const expected = game.taxDue(same);
+  game.orderFund(same, "ppf", "sell", game.sharesOf(same, "ppf")); // a money market fund is sold at once
+  game.tradeDirect(same, "bond", "sell", 50);
+  assert.equal(expected, same.trades.filter((trade) => trade.side === "sell").reduce((total, trade) => total + trade.tax, 0));
+  assert.equal(game.taxDue(same), 0);
+});
+
+test("untaxed products and losses leave no tax due", () => {
+  const state = start();
+  order(state);
+  game.orderFund(state, "hsf", "buy", 1_000_000);
+  game.tradeDirect(state, "gold", "buy", 1);
+  goTo(state, 60);
+  assert.equal(game.taxDue(state), 0);
+  state.holdings.ppf = { shares: 100, cost: 100_000_000 };
+  state.holdings.bond = { shares: 1, cost: 100_000_000 };
+  assert.equal(game.taxDue(state), 0);
+});
+
+test("after the last day the return is counted after the tax still due", () => {
+  const state = start();
+  game.orderFund(state, "ppf", "buy", 1_000_000);
+  assert.equal(game.realReturn(state), game.totalValue(state) / game.inflatedInvestment(state) - 1);
+  goTo(state, DAYS - 1);
+  endDay(state);
+  assert.equal(state.history.at(-1), game.totalValue(state));
+  assert.ok(game.taxDue(state) > 0);
+  assert.equal(game.realReturn(state), game.finalValue(state) / game.inflatedInvestment(state) - 1);
+});
+
+test("splitting a large order while the clock waits costs the same as one order", () => {
+  const [whole, split] = [start(), start()];
+  whole.cash = split.cash = 100_000_000;
+  const { asks } = orderBook(market, ID, 0, 0);
+  const parts = [asks[0].lots, asks[1].lots, 5];
+  order(whole, { shares: parts[0] + parts[1] + parts[2] });
+  for (const shares of parts) order(split, { shares });
+  assert.equal(split.cash, whole.cash);
+  assert.ok(split.trades.at(-1).price > asks[1].price);
+  const left = game.openBook(split, ID).asks;
+  assert.equal(left[0].price, asks[2].price);
+  assert.equal(left[0].lots, asks[2].lots - 5);
+});
+
+test("each side of each share has its own book, and it is full again at the next step", () => {
+  const state = start();
+  state.cash = 100_000_000;
+  const before = orderBook(market, ID, 0, 0);
+  order(state, { shares: before.asks[0].lots });
+  assert.deepEqual(game.openBook(state, ID).bids, before.bids);
+  assert.deepEqual(game.openBook(state, "medtech"), orderBook(market, "medtech", 0, 0));
+  order(state, { side: "sell", shares: 1 });
+  assert.equal(game.openBook(state, ID).bids[0].lots, before.bids[0].lots - 1);
+  game.tick(state);
+  assert.deepEqual(game.openBook(state, ID), orderBook(market, ID, 0, 1));
+});
+
+test("a saved game remembers the used lots, and an old save without them loads", () => {
+  const state = start();
+  order(state);
+  const copy = game.loadGame(JSON.parse(JSON.stringify(state)));
+  assert.deepEqual(game.openBook(copy, ID), game.openBook(state, ID));
+  const old = JSON.parse(JSON.stringify(state));
+  delete old.taken;
+  const loaded = game.loadGame(old);
+  assert.deepEqual(game.openBook(loaded, ID), orderBook(market, ID, 0, 0));
+  assert.equal(order(loaded).error, undefined);
+});
+
+test("an order larger than the waiting sellers is refused for that reason", () => {
+  const state = start();
+  state.cash = 10_000_000_000;
+  const all = orderBook(market, ID, 0, 0).asks.reduce((total, level) => total + level.lots, 0);
+  order(state, { shares: all - 1 });
+  assert.equal(order(state, { shares: 2 }).error, "noDepth");
+});

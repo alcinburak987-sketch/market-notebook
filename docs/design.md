@@ -82,6 +82,11 @@ Every term has a small "?" that explains it in two sentences.
 - There is no closing auction, and everything is traded between 10:00 and 18:00, gold and currency too.
 - A trading halt lasts one step of ten minutes.
 - The average purchase price is used for tax, not first in, first out.
+- The balance during the year is shown before the tax on unsold gains. The year-end result, the
+  comparison habits, the marks and the best score take off the tax that selling funds and bonds on
+  the last day would cost. A loss gives no tax back. The bank's buying price is used for the bond's
+  gain, but the spread itself is not taken off the total.
+- The order book is new every ten minutes. Within one step, the lots the player has taken stay taken.
 - Dates of public offerings, dividends and results are created by the seed.
 - Religious holidays are left out of the calendar.
 
